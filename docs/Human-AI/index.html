@@ -1,0 +1,936 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Factocity — 系统设计蓝图与交互式状态机 (Human-AI 共识版)</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1c222b;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --blue: #58a6ff;
+    --cyan: #39c5cf;
+    --green: #3fb950;
+    --amber: #d29922;
+    --red: #f85149;
+    --purple: #bc8cff;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    min-height: 100vh;
+  }
+  header {
+    background: linear-gradient(135deg, #111827 0%, #0d1117 60%, #131c2e 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 28px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    background: rgba(57, 197, 207, 0.1);
+  }
+  .badge.warn { border-color: var(--amber); color: var(--amber); background: rgba(210, 153, 34, 0.12); }
+  .badge.red { border-color: var(--red); color: var(--red); background: rgba(248, 81, 73, 0.12); }
+  .badge.green { border-color: var(--green); color: var(--green); background: rgba(63, 185, 80, 0.12); }
+  .brand p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+  nav.tabs {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  nav.tabs button {
+    background: var(--panel);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  nav.tabs button:hover { color: var(--text); border-color: var(--blue); }
+  nav.tabs button.active {
+    background: rgba(88, 166, 255, 0.15);
+    color: var(--blue);
+    border-color: var(--blue);
+  }
+
+  main { max-width: 1360px; margin: 0 auto; padding: 24px 28px 60px; }
+  section.view { display: none; }
+  section.view.active { display: block; animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin-bottom: 18px;
+  }
+  .card h2 {
+    font-size: 16px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card h3 { font-size: 14px; margin-bottom: 8px; color: var(--blue); }
+  .sub { font-size: 12px; color: var(--muted); margin-bottom: 14px; }
+
+  /* Grid layouts */
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+
+  /* Interactive Sandbox */
+  .sim-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    padding: 12px 14px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 16px;
+  }
+  .clock-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 12px;
+    background: #0b1220;
+    border: 1px solid var(--cyan);
+    border-radius: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    color: var(--cyan);
+    margin-right: auto;
+  }
+  .btn {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 7px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .btn:hover { border-color: var(--blue); background: #212936; }
+  .btn.primary { border-color: var(--blue); color: var(--blue); }
+  .btn.green { border-color: var(--green); color: var(--green); }
+  .btn.amber { border-color: var(--amber); color: var(--amber); }
+  .btn.red { border-color: var(--red); color: var(--red); }
+  .btn.purple { border-color: var(--purple); color: var(--purple); }
+
+  .pipeline-board {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 1050px) { .pipeline-board { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { .pipeline-board { grid-template-columns: 1fr; } }
+
+  .station {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .station-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+  }
+  .station-title { font-weight: 700; font-size: 14px; }
+  .buf-box {
+    background: #0d1117;
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .buf-label {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .pill-list { display: flex; flex-wrap: wrap; gap: 5px; min-height: 22px; }
+  .pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(88, 166, 255, 0.14);
+    border: 1px solid rgba(88, 166, 255, 0.4);
+    color: var(--blue);
+  }
+  .pill.lost { background: rgba(248, 81, 73, 0.15); border-color: var(--red); color: var(--red); }
+  .pill.repaired { background: rgba(188, 140, 255, 0.16); border-color: var(--purple); color: var(--purple); }
+  .pill.taint { background: rgba(210, 153, 34, 0.16); border-color: var(--amber); color: var(--amber); }
+
+  .count-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 3px 0;
+  }
+  .count-val { font-weight: 700; font-size: 14px; }
+  .count-val.neg { color: var(--red); }
+  .count-val.zero { color: var(--muted); }
+  .count-val.pos { color: var(--green); }
+
+  .station-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+
+  .log-panel {
+    background: #0a0d12;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    max-height: 220px;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+  .log-entry { padding: 3px 0; border-bottom: 1px solid #161b22; }
+  .log-entry.alert { color: var(--red); font-weight: 600; }
+  .log-entry.warn { color: var(--amber); }
+  .log-entry.ok { color: var(--green); }
+  .log-entry.info { color: var(--muted); }
+
+  /* SVG Diagram Container */
+  .svg-wrap {
+    width: 100%;
+    overflow-x: auto;
+    background: #0b0f16;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+  }
+  svg text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; }
+
+  /* Consensus table / cards */
+  .rule-card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--blue);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .rule-card.amber { border-left-color: var(--amber); }
+  .rule-card.green { border-left-color: var(--green); }
+  .rule-card.purple { border-left-color: var(--purple); }
+  .rule-card.red { border-left-color: var(--red); }
+  .rule-card h4 { font-size: 14px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .rule-card p { font-size: 13px; color: #c9d1d9; }
+
+  .schema-list { list-style: none; font-size: 13px; }
+  .schema-list li {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .schema-list li:last-child { border-bottom: none; }
+  .k { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--cyan); }
+  .v { color: var(--muted); text-align: right; }
+
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    padding: 20px;
+    border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>
+      <span>Factocity</span>
+      <span class="badge">Human-AI 可视化共识蓝图 v1.0</span>
+      <span class="badge warn">禁止 .md · 纯 HTML 图形化</span>
+    </h1>
+    <p>极简工业物流可视化 · 外部时钟驱动 · 事件驱动架构 · 署名污染与账实闭环</p>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="active" data-tab="sim">① 交互式产线沙盒</button>
+    <button data-tab="arch">② 系统架构与分层图</button>
+    <button data-tab="fsm">③ 工件与质检状态机</button>
+    <button data-tab="rules">④ 核心模型与 13 条共识</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ==================== TAB 1: 交互式沙盒 ==================== -->
+  <section id="tab-sim" class="view active">
+    <div class="card">
+      <h2>路由器天线产线 — 实时机制验证沙盒 <span class="badge green">可点击交互</span></h2>
+      <p class="sub">
+        按 Q1–Q13 定型规则运行：点击按钮模拟外部事件流，直观观察<strong>双缓冲、逻辑注销 (enable=0)、署名污染与归零清空、负库存不诚信警报、全局产线时钟丢件与 3 次复活升级</strong>。
+      </p>
+
+      <div class="sim-toolbar">
+        <div class="clock-box">
+          <span>外部时钟: <strong id="clockVal">幻想乡 1年1月1日 08:00</strong></span>
+          <span>|</span>
+          <span>全局产线: <strong id="lineStatus">开工中</strong></span>
+        </div>
+        <button class="btn primary" onclick="tickClock(30)">⏩ 外部时钟 +30分</button>
+        <button class="btn" onclick="toggleLine()">⏯ 切换产线开/停机</button>
+        <button class="btn amber" onclick="foremanCheck()">🔍 班长点检(消空气件-1)</button>
+        <button class="btn red" onclick="resetSim()">↺ 重置沙盒</button>
+      </div>
+
+      <div class="pipeline-board">
+        <!-- 仓库 -->
+        <div class="station">
+          <div class="station-header">
+            <span class="station-title">📦 仓库（保留序列号）</span>
+            <span class="badge">不注销模式</span>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>缓冲输入区（进货区）</span><span id="whInCnt">2 件</span></div>
+            <div class="pill-list" id="whInList"></div>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>缓冲输出区（在途/不可追踪）</span><span id="whOutCnt">0 件</span></div>
+            <div class="pill-list" id="whOutList"></div>
+          </div>
+          <div class="station-actions">
+            <button class="btn primary" onclick="whRestock()">+ 进货 PCB</button>
+            <button class="btn green" onclick="whShip()">📤 仓管扫出库</button>
+          </div>
+        </div>
+
+        <!-- 注塑工站 -->
+        <div class="station">
+          <div class="station-header">
+            <span class="station-title">🏭 注塑工站（外壳）</span>
+            <span class="badge">发号起点</span>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>发号与计件规则</span></div>
+            <div style="font-size:12px;color:var(--muted);">谁扫入输出缓存，劳动成果归谁，后端发号并打标。</div>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>缓冲输出区（超时60分报丢件）</span><span id="injOutCnt">0 件</span></div>
+            <div class="pill-list" id="injOutList"></div>
+          </div>
+          <div class="station-actions">
+            <button class="btn green" onclick="injProduce('工人A', false)">📤 工人A 产外壳</button>
+            <button class="btn purple" onclick="injProduce('工人B', false)">📤 工人B 产外壳</button>
+            <button class="btn red" onclick="injProduce('工人A', true)">👻 工人A 刷空气件</button>
+            <button class="btn amber" onclick="reviveLost()">🩺 班长复活丢件</button>
+          </div>
+        </div>
+
+        <!-- 天线组装工站 -->
+        <div class="station">
+          <div class="station-header">
+            <span class="station-title">🔧 天线组装工站</span>
+            <span class="badge warn">入库注销 enable=0</span>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>缓冲输入区（数量池）</span><span>BOM: 1 PCB + 1 外壳</span></div>
+            <div class="count-row"><span>天线 PCB</span><span id="asmPcbCnt" class="count-val zero">0</span></div>
+            <div class="count-row"><span>塑料外壳</span><span id="asmShellCnt" class="count-val zero">0</span></div>
+            <div style="margin-top:6px;border-top:1px solid var(--border);padding-top:6px;">
+              <div class="buf-label"><span>外壳署名污染池（归0清空）</span></div>
+              <div class="pill-list" id="taintList"></div>
+            </div>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>缓冲输出区（成品天线）</span><span id="asmOutCnt">0 件</span></div>
+            <div class="pill-list" id="asmOutList"></div>
+          </div>
+          <div class="station-actions">
+            <button class="btn primary" onclick="scanIntoAsm('pcb')">📥 扫入 PCB</button>
+            <button class="btn primary" onclick="scanIntoAsm('shell')">📥 扫入外壳</button>
+            <button class="btn green" onclick="asmBuild()">⚡ 扫出成品天线</button>
+          </div>
+        </div>
+
+        <!-- 质检返修工站 -->
+        <div class="station">
+          <div class="station-header">
+            <span class="station-title">🛡️ 质检 / 返修工站</span>
+            <span class="badge purple">保留序列号</span>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>质检缓冲输入区</span><span id="qaInCnt">0 件</span></div>
+            <div class="pill-list" id="qaInList"></div>
+          </div>
+          <div class="buf-box">
+            <div class="buf-label"><span>归档库 (enable=0 可拆机溯源)</span><span id="archCnt">0 条</span></div>
+            <div style="font-size:11px;color:var(--muted);" id="archPreview">暂无已注销归档记录</div>
+          </div>
+          <div class="station-actions">
+            <button class="btn amber" onclick="sendBadShellToQA()">♻️ 复活坏外壳送检(-1)</button>
+            <button class="btn purple" onclick="qaRepair()">✅ 修复成功(修复x1)</button>
+            <button class="btn red" onclick="qaScrap()">🗑️ 报废定责</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="buf-label"><span>实时事件与告警日志（Event Stream）</span><span id="alertCount" style="color:var(--red);"></span></div>
+      <div class="log-panel" id="logPanel"></div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: 系统架构图 ==================== -->
+  <section id="tab-arch" class="view">
+    <div class="card">
+      <h2>系统分层架构与数据流（前后端分离 · 外部时钟驱动）</h2>
+      <p class="sub">后端程序本身没有墙上时钟概念，完全由外部时钟信号 + 事件时间戳（Event Time）推进状态机。</p>
+      <div class="svg-wrap">
+        <svg viewBox="0 0 1120 430" width="100%" style="min-width:860px;height:auto;">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+            </marker>
+            <marker id="arrowCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#39c5cf"/>
+            </marker>
+            <marker id="arrowGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+            </marker>
+          </defs>
+
+          <!-- External Clock -->
+          <rect x="30" y="24" width="1060" height="64" rx="10" fill="#0d1b2a" stroke="#39c5cf" stroke-width="1.5"/>
+          <text x="55" y="52" fill="#39c5cf" font-size="15" font-weight="700">⏱️ 外部时钟信号源 (External Clock &amp; 全局产线班次开关)</text>
+          <text x="55" y="73" fill="#8b949e" font-size="12">自定义纪年（如 UNIX 0 = 幻想乡 1年1月1日） · 模拟器可 100x 加速 · 决定有效工时走表</text>
+
+          <!-- Physical / Simulator -->
+          <rect x="30" y="135" width="290" height="255" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+          <text x="50" y="165" fill="#3fb950" font-size="15" font-weight="700">1. 物理世界 / 工人模拟器</text>
+          <rect x="50" y="185" width="250" height="52" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="64" y="207" fill="#e6edf3" font-size="13" font-weight="600">NFC 工牌 + 扫码枪终端</text>
+          <text x="64" y="226" fill="#8b949e" font-size="11">绑定操作人、工站、动作与 Event Time</text>
+          <rect x="50" y="250" width="250" height="52" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="64" y="272" fill="#e6edf3" font-size="13" font-weight="600">工位打标机</text>
+          <text x="64" y="291" fill="#8b949e" font-size="11">接收后端下发序列号，打印物理贴纸</text>
+          <rect x="50" y="315" width="250" height="52" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="64" y="337" fill="#e6edf3" font-size="13" font-weight="600">班组长 / 质检移动端</text>
+          <text x="64" y="356" fill="#8b949e" font-size="11">丢件复活、点检纠偏、坏件定责申诉</text>
+
+          <!-- Python Backend -->
+          <rect x="415" y="135" width="330" height="255" rx="10" fill="#161b22" stroke="#58a6ff" stroke-width="1.5"/>
+          <text x="435" y="165" fill="#58a6ff" font-size="15" font-weight="700">2. Python 后端 (事件驱动引擎)</text>
+          <rect x="435" y="185" width="290" height="44" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="450" y="212" fill="#e6edf3" font-size="12">统一 HTTP JSON POST API（强带时间戳）</text>
+          <rect x="435" y="240" width="290" height="44" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="450" y="267" fill="#e6edf3" font-size="12">全局十六进制序列号发号器 + 归档库 (enable=0)</text>
+          <rect x="435" y="295" width="290" height="44" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="450" y="322" fill="#e6edf3" font-size="12">双缓冲状态机 + 署名污染池 + BOM 扣料</text>
+          <rect x="435" y="348" width="290" height="32" rx="6" fill="#1f1517" stroke="#f85149"/>
+          <text x="450" y="369" fill="#f85149" font-size="12">告警引擎：丢件 / 负库存不诚信 / HSE 统计</text>
+
+          <!-- Frontend Kanban -->
+          <rect x="835" y="135" width="255" height="255" rx="10" fill="#161b22" stroke="#bc8cff" stroke-width="1.5"/>
+          <text x="855" y="165" fill="#bc8cff" font-size="15" font-weight="700">3. 前端可视化看板</text>
+          <rect x="855" y="185" width="215" height="58" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="869" y="209" fill="#e6edf3" font-size="13" font-weight="600">ShapeZ 风格白布画布</text>
+          <text x="869" y="229" fill="#8b949e" font-size="11">自由摆放工站，不渲染人，只展示物流</text>
+          <rect x="855" y="256" width="215" height="58" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="869" y="280" fill="#e6edf3" font-size="13" font-weight="600">实时缓冲与告警面板</text>
+          <text x="869" y="300" fill="#8b949e" font-size="11">输出滞留红灯、负库存闪烁、污染名单</text>
+          <rect x="855" y="327" width="215" height="46" rx="6" fill="#0d1117" stroke="#30363d"/>
+          <text x="869" y="355" fill="#e6edf3" font-size="12">管理操作入口（调用后端 API）</text>
+
+          <!-- Arrows -->
+          <line x1="175" y1="88" x2="175" y2="133" stroke="#39c5cf" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrowCyan)"/>
+          <line x1="580" y1="88" x2="580" y2="133" stroke="#39c5cf" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrowCyan)"/>
+          <line x1="960" y1="88" x2="960" y2="133" stroke="#39c5cf" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrowCyan)"/>
+
+          <line x1="320" y1="220" x2="413" y2="220" stroke="#3fb950" stroke-width="2" marker-end="url(#arrowGreen)"/>
+          <text x="330" y="212" fill="#3fb950" font-size="11">POST 事件</text>
+
+          <line x1="415" y1="270" x2="322" y2="270" stroke="#58a6ff" stroke-width="2" marker-end="url(#arrow)"/>
+          <text x="330" y="262" fill="#58a6ff" font-size="11">下发序列号</text>
+
+          <line x1="745" y1="255" x2="833" y2="255" stroke="#58a6ff" stroke-width="2" marker-end="url(#arrow)"/>
+          <text x="756" y="246" fill="#58a6ff" font-size="11">状态推送</text>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: 工件与质检状态机 ==================== -->
+  <section id="tab-fsm" class="view">
+    <div class="card">
+      <h2>工件全生命周期状态机（含丢件 3 次复活 &amp; 质检返修闭环）</h2>
+      <p class="sub">所有注销均为逻辑注销（<code>enable = 0</code>），永久保留历史映射以支持拆机追责。</p>
+      <div class="svg-wrap">
+        <svg viewBox="0 0 1120 520" width="100%" style="min-width:880px;height:auto;">
+          <defs>
+            <marker id="mBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+            </marker>
+            <marker id="mRed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#f85149"/>
+            </marker>
+            <marker id="mAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922"/>
+            </marker>
+            <marker id="mPurple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#bc8cff"/>
+            </marker>
+            <marker id="mGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+            </marker>
+          </defs>
+
+          <!-- Main Happy Path -->
+          <rect x="30" y="40" width="190" height="64" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="2"/>
+          <text x="125" y="68" text-anchor="middle" fill="#3fb950" font-size="14" font-weight="700">1. 产出 / 进货发号</text>
+          <text x="125" y="88" text-anchor="middle" fill="#8b949e" font-size="11">绑定计件人 · enable=1</text>
+
+          <rect x="290" y="40" width="220" height="64" rx="10" fill="#161b22" stroke="#58a6ff" stroke-width="2"/>
+          <text x="400" y="68" text-anchor="middle" fill="#58a6ff" font-size="14" font-weight="700">2. 上游缓冲输出区</text>
+          <text x="400" y="88" text-anchor="middle" fill="#8b949e" font-size="11">现实不可追踪 · 按全局工时计时</text>
+
+          <rect x="590" y="40" width="230" height="64" rx="10" fill="#161b22" stroke="#d29922" stroke-width="2"/>
+          <text x="705" y="68" text-anchor="middle" fill="#d29922" font-size="14" font-weight="700">3. 下游缓冲输入区</text>
+          <text x="705" y="88" text-anchor="middle" fill="#8b949e" font-size="11">enable=0 (计数+1 &amp; 署名污染)</text>
+
+          <rect x="895" y="40" width="195" height="64" rx="10" fill="#161b22" stroke="#3fb950" stroke-width="2"/>
+          <text x="992" y="68" text-anchor="middle" fill="#3fb950" font-size="14" font-weight="700">4. 合成新成品出库</text>
+          <text x="992" y="88" text-anchor="middle" fill="#8b949e" font-size="11">原料-1 · 继承污染名单</text>
+
+          <line x1="220" y1="72" x2="288" y2="72" stroke="#58a6ff" stroke-width="2" marker-end="url(#mBlue)"/>
+          <line x1="510" y1="72" x2="588" y2="72" stroke="#58a6ff" stroke-width="2" marker-end="url(#mBlue)"/>
+          <line x1="820" y1="72" x2="893" y2="72" stroke="#3fb950" stroke-width="2" marker-end="url(#mGreen)"/>
+
+          <!-- Lost Item Loop -->
+          <rect x="290" y="180" width="220" height="62" rx="10" fill="#211215" stroke="#f85149" stroke-width="2"/>
+          <text x="400" y="207" text-anchor="middle" fill="#f85149" font-size="14" font-weight="700">🚨 丢件超时告警</text>
+          <text x="400" y="227" text-anchor="middle" fill="#e6edf3" font-size="11">滞留超过全局有效工时阈值</text>
+
+          <rect x="30" y="180" width="190" height="62" rx="10" fill="#1e1a10" stroke="#d29922" stroke-width="2"/>
+          <text x="125" y="207" text-anchor="middle" fill="#d29922" font-size="13" font-weight="700">班组长复活 (第 1~2 次)</text>
+          <text x="125" y="227" text-anchor="middle" fill="#8b949e" font-size="11">重置倒计时，要求限时入下站</text>
+
+          <rect x="290" y="305" width="220" height="68" rx="10" fill="#2a1215" stroke="#f85149" stroke-width="2" stroke-dasharray="5 3"/>
+          <text x="400" y="332" text-anchor="middle" fill="#f85149" font-size="13" font-weight="700">⚠️ 第 3 次复活：压力给班长</text>
+          <text x="400" y="352" text-anchor="middle" fill="#e6edf3" font-size="11">必须班长限时亲自入库，超时报管理层</text>
+
+          <line x1="400" y1="104" x2="400" y2="178" stroke="#f85149" stroke-width="2" marker-end="url(#mRed)"/>
+          <line x1="290" y1="211" x2="222" y2="211" stroke="#d29922" stroke-width="2" marker-end="url(#mAmber)"/>
+          <path d="M 125 180 L 125 140 L 340 140 L 340 106" fill="none" stroke="#d29922" stroke-width="1.8" marker-end="url(#mAmber)"/>
+          <line x1="400" y1="242" x2="400" y2="303" stroke="#f85149" stroke-width="2" marker-end="url(#mRed)"/>
+          <text x="410" y="278" fill="#f85149" font-size="11">revive_count == 3</text>
+
+          <!-- QA / Repair Branch -->
+          <rect x="590" y="185" width="230" height="68" rx="10" fill="#1a1426" stroke="#bc8cff" stroke-width="2"/>
+          <text x="705" y="213" text-anchor="middle" fill="#bc8cff" font-size="14" font-weight="700">🛡️ 质检工站输入缓存</text>
+          <text x="705" y="233" text-anchor="middle" fill="#e6edf3" font-size="11">班长复活坏件 (原站-1) · 保留序列号</text>
+
+          <rect x="895" y="185" width="195" height="68" rx="10" fill="#112218" stroke="#3fb950" stroke-width="2"/>
+          <text x="992" y="213" text-anchor="middle" fill="#3fb950" font-size="14" font-weight="700">✅ 修复成功</text>
+          <text x="992" y="233" text-anchor="middle" fill="#8b949e" font-size="11">打标「修复x1」· 重回生产站</text>
+
+          <rect x="590" y="315" width="230" height="72" rx="10" fill="#211215" stroke="#f85149" stroke-width="2"/>
+          <text x="705" y="342" text-anchor="middle" fill="#f85149" font-size="14" font-weight="700">🗑️ 不可修复 · 终态报废</text>
+          <text x="705" y="362" text-anchor="middle" fill="#e6edf3" font-size="11">拆机扫归档码 (enable=0) 精准定责</text>
+
+          <rect x="590" y="425" width="230" height="68" rx="8" fill="#161b22" stroke="#3fb950"/>
+          <text x="705" y="451" text-anchor="middle" fill="#3fb950" font-size="12" font-weight="700">类型 A：隐蔽损坏但付出劳动</text>
+          <text x="705" y="471" text-anchor="middle" fill="#8b949e" font-size="11">不扣工人工资 · 向供应商索赔</text>
+
+          <rect x="860" y="425" width="230" height="68" rx="8" fill="#161b22" stroke="#f85149"/>
+          <text x="975" y="451" text-anchor="middle" fill="#f85149" font-size="12" font-weight="700">类型 B：技术/疏忽致损</text>
+          <text x="975" y="471" text-anchor="middle" fill="#8b949e" font-size="11">连带扣钱 · 支持申诉至厂长与工艺所</text>
+
+          <line x1="705" y1="104" x2="705" y2="183" stroke="#bc8cff" stroke-width="2" marker-end="url(#mPurple)"/>
+          <text x="713" y="148" fill="#bc8cff" font-size="11">发现坏料复活</text>
+          <line x1="820" y1="219" x2="893" y2="219" stroke="#3fb950" stroke-width="2" marker-end="url(#mGreen)"/>
+          <path d="M 992 185 L 992 140 L 760 140 L 760 106" fill="none" stroke="#3fb950" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#mGreen)"/>
+          <line x1="705" y1="253" x2="705" y2="313" stroke="#f85149" stroke-width="2" marker-end="url(#mRed)"/>
+          <line x1="705" y1="387" x2="705" y2="423" stroke="#3fb950" stroke-width="1.8" marker-end="url(#mGreen)"/>
+          <path d="M 820 351 L 975 351 L 975 423" fill="none" stroke="#f85149" stroke-width="1.8" marker-end="url(#mRed)"/>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: 核心模型与 13 条共识 ==================== -->
+  <section id="tab-rules" class="view">
+    <div class="card">
+      <h2>极简三元领域模型（工人 / 工件 / 工站）</h2>
+      <div class="grid-3">
+        <div class="rule-card">
+          <h4>👤 工人 (Worker) <span class="badge">画布不渲染</span></h4>
+          <ul class="schema-list">
+            <li><span class="k">id / name / gender</span><span class="v">工号 / 姓名 / 性别</span></li>
+            <li><span class="k">nfc_tag</span><span class="v">工牌绑定</span></li>
+            <li><span class="k">certified_ops[]</span><span class="v">可操作工序 (HSE 统计告警)</span></li>
+            <li><span class="k">wage_config</span><span class="v">计件 / 计时 / 拓展参数</span></li>
+          </ul>
+        </div>
+        <div class="rule-card green">
+          <h4>📦 工件 (Item) <span class="badge green">参数</span></h4>
+          <ul class="schema-list">
+            <li><span class="k">serial_no</span><span class="v">十六进制全局序列号</span></li>
+            <li><span class="k">type / recipe</span><span class="v">类型与合成表 (BOM)</span></li>
+            <li><span class="k">enable (0 | 1)</span><span class="v">逻辑注销标记，永久留底</span></li>
+            <li><span class="k">contributors[]</span><span class="v">经手人 + 署名污染集合</span></li>
+            <li><span class="k">repair_count / revive_count</span><span class="v">修复次数 / 丢件复活次数</span></li>
+          </ul>
+        </div>
+        <div class="rule-card purple">
+          <h4>🏭 工站 (Station) <span class="badge purple">函数</span></h4>
+          <ul class="schema-list">
+            <li><span class="k">id / name / pos(x,y)</span><span class="v">画布坐标与标识</span></li>
+            <li><span class="k">deactivate_on_in</span><span class="v">入库是否注销 (仓库/质检=否)</span></li>
+            <li><span class="k">in_buffer</span><span class="v">数量池或序列号列表 + 污染集合</span></li>
+            <li><span class="k">out_buffer</span><span class="v">在途序列号列表 + 丢件计时</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Q1–Q13 人类确认共识清单</h2>
+      <div class="grid-2">
+        <div class="rule-card">
+          <h4>Q1 &amp; Q10 · 署名污染与逻辑注销</h4>
+          <p>原料入站后仅 <code>enable=0</code> 留底不物理删除；工站输入缓存维护经手人污染集合，直到该输入缓存数量归 <code>0</code> 且无新输入才清空。质量事故靠拆机扫实物旧码精准定责。</p>
+        </div>
+        <div class="rule-card amber">
+          <h4>Q2, Q4 &amp; Q11 · 计件归属与双向抓鬼</h4>
+          <p>谁扫入本工站输出缓存，计件归谁。漏扫入库 → 负库存触发<strong>不诚信警报</strong>；刷空气件滞留输出 → <strong>丢件警报</strong>；空气件混入下游 → 班长点检手动 <code>-1</code> 对齐，必须交报告并指定扣款责任人（查不出扣班长）。</p>
+        </div>
+        <div class="rule-card purple">
+          <h4>Q3 · 返修复活扣减与报废申诉流</h4>
+          <p>班长复活坏件送质检时，原组装工站输入缓存自动 <code>-1</code>。不可修复报废分两类：隐蔽损坏但付出劳动（不扣钱，追供应商）与技术/疏忽致损（连带扣钱，可向班长→厂长/工艺所申诉）。</p>
+        </div>
+        <div class="rule-card green">
+          <h4>Q5 · 仓库/特殊工站模式与散料边界</h4>
+          <p>工站可配置入库不注销序列号（如仓库、外露件组装、质检）。螺丝等标准散料不逐件打标，漏装由质检打回整机返修反向兜底。</p>
+        </div>
+        <div class="rule-card red">
+          <h4>Q6 &amp; Q12 · 全局有效工时与 3 次复活升级</h4>
+          <p>丢件计时按<strong>全局产线开工状态</strong>走表。同一工件连续 3 次丢件复活后，强制由班组长限时亲自入库，超时升级上报管理层。</p>
+        </div>
+        <div class="rule-card">
+          <h4>Q7, Q8, Q9 &amp; Q13 · 工程边界与架构原则</h4>
+          <p>HSE 仅做统计告警；多品种混线错装靠输入/输出数量不齐与质检暴露，倒逼产线物理防呆；前后端彻底分离，后端无内部时间概念，纯外部时钟 + 事件驱动。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Factocity · docs/Human-AI/index.html · 本目录严禁存放 .md 文件，所有确认文档均以可视化 HTML 呈现
+</footer>
+
+<script>
+// ==================== Tab Switching ====================
+document.getElementById('tabs').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-tab]');
+  if (!btn) return;
+  document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('section.view').forEach(v => v.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+});
+
+// ==================== Interactive Simulation State ====================
+let state;
+function initState() {
+  state = {
+    minutes: 8 * 60, // 08:00
+    lineActive: true,
+    seq: { pcb: 2, shell: 0, ant: 0 },
+    whIn: [
+      { id: 'ANTENPCB_00000001', owner: '供应商', enable: 1 },
+      { id: 'ANTENPCB_00000002', owner: '供应商', enable: 1 }
+    ],
+    whOut: [],
+    injOut: [],
+    asmIn: { pcb: 0, shell: 0 },
+    shellTaint: new Set(),
+    asmOut: [],
+    qaIn: [],
+    archive: [], // enable=0 records
+    alerts: 0,
+    logs: []
+  };
+  log('info', '沙盒已初始化。外部时钟=08:00，全局产线=开工中。');
+  render();
+}
+
+function fmtTime(mins) {
+  const day = 1 + Math.floor(mins / 1440);
+  const h = String(Math.floor((mins % 1440) / 60)).padStart(2, '0');
+  const m = String(mins % 60).padStart(2, '0');
+  return `幻想乡 1年1月${day}日 ${h}:${m}`;
+}
+function hex8(n) { return n.toString(16).toUpperCase().padStart(8, '0'); }
+
+function log(level, msg) {
+  state.logs.unshift({ t: fmtTime(state.minutes).split(' ').pop(), level, msg });
+  if (level === 'alert') state.alerts++;
+  if (state.logs.length > 60) state.logs.pop();
+}
+
+function tickClock(delta) {
+  state.minutes += delta;
+  if (!state.lineActive) {
+    log('info', `外部时钟 +${delta}分（产线停机中，丢件计时暂停）`);
+    render();
+    return;
+  }
+  // Advance age of items in output buffers
+  [...state.whOut, ...state.injOut].forEach(item => {
+    item.age += delta;
+    if (item.age >= 60 && !item.lost) {
+      item.lost = true;
+      log('alert', `🚨 [丢件警报] ${item.id} (${item.owner}) 在输出缓存滞留 ${item.age} 分钟！`);
+    }
+  });
+  log('info', `外部时钟推进 +${delta}分（全局产线有效工时走表）`);
+  render();
+}
+
+function toggleLine() {
+  state.lineActive = !state.lineActive;
+  log('warn', `全局产线切换为：${state.lineActive ? '开工中（丢件开始走表）' : '停机/下班（丢件暂停走表）'}`);
+  render();
+}
+
+function whRestock() {
+  state.seq.pcb++;
+  const id = 'ANTENPCB_' + hex8(state.seq.pcb);
+  state.whIn.push({ id, owner: '供应商', enable: 1 });
+  log('ok', `📦 仓库进货入库（保留序列号）：${id}`);
+  render();
+}
+
+function whShip() {
+  if (!state.whIn.length) return log('warn', '仓库缓冲输入区为空，请先点击「+ 进货 PCB」。');
+  const item = state.whIn.shift();
+  item.age = 0; item.lost = false; item.revives = 0;
+  state.whOut.push(item);
+  log('ok', `📤 仓管扫描出库：${item.id} → 进入仓库缓冲输出区（在途）`);
+  render();
+}
+
+function injProduce(worker, isAir) {
+  state.seq.shell++;
+  const id = 'ANTENSHELL_' + hex8(state.seq.shell);
+  state.injOut.push({ id, owner: worker, isAir, age: 0, lost: false, revives: 0, repaired: 0, enable: 1 });
+  if (isAir) {
+    log('warn', `👻 ${worker} 刷了一个空气件 ${id} 进入注塑输出缓存（计件+1，等待下游暴露或超时丢件）`);
+  } else {
+    log('ok', `📤 ${worker} 产出外壳并打标：${id}（计件归 ${worker}）`);
+  }
+  render();
+}
+
+function reviveLost() {
+  const target = state.injOut.find(x => x.lost) || state.whOut.find(x => x.lost);
+  if (!target) return log('info', '当前没有超时丢件需要复活（可多点几次「外部时钟 +30分」触发丢件）。');
+  target.revives++;
+  target.lost = false;
+  target.age = 0;
+  if (target.revives >= 3) {
+    log('alert', `⚠️ [第3次复活升级] ${target.id} 已被复活 3 次！压力给到班组长：必须限时亲自入库，超时上报管理层！`);
+  } else {
+    log('warn', `🩺 班组长复活丢件 ${target.id}（第 ${target.revives}/3 次），重置有效工时倒计时`);
+  }
+  render();
+}
+
+function scanIntoAsm(kind) {
+  if (kind === 'pcb') {
+    if (!state.whOut.length) return log('warn', '仓库输出缓存为空，无法扫入 PCB。');
+    const item = state.whOut.shift();
+    item.enable = 0;
+    state.archive.unshift(item);
+    state.asmIn.pcb++;
+    log('ok', `📥 扫入组装站：${item.id} 逻辑注销 (enable=0)，组装站 PCB 输入缓存=${state.asmIn.pcb}`);
+  } else {
+    // Prefer repaired shell from QA if waiting? No, let QA repair put back to injOut
+    if (!state.injOut.length) return log('warn', '注塑输出缓存为空，无法扫入外壳。');
+    const item = state.injOut.shift();
+    item.enable = 0;
+    state.archive.unshift(item);
+    state.asmIn.shell++;
+    state.shellTaint.add(item.owner);
+    log('ok', `📥 扫入组装站：${item.id} 逻辑注销 (enable=0)，外壳缓存=${state.asmIn.shell}，署名污染池=[${[...state.shellTaint].join(', ')}]`);
+  }
+  render();
+}
+
+function asmBuild() {
+  state.seq.ant++;
+  const id = 'ANTENNA_' + hex8(state.seq.ant);
+  const taintSnapshot = [...state.shellTaint];
+  state.asmIn.pcb--;
+  state.asmIn.shell--;
+  state.asmOut.push({ id, owners: taintSnapshot.length ? taintSnapshot : ['未记录'], enable: 1 });
+
+  if (state.asmIn.pcb < 0 || state.asmIn.shell < 0) {
+    log('alert', `🚨 [不诚信警报] 组装站扫出 ${id}，但输入缓存出现负数！(PCB=${state.asmIn.pcb}, 外壳=${state.asmIn.shell}) 通知班组长介入！`);
+  } else {
+    log('ok', `⚡ 合成成品 ${id}（署名污染继承: [${taintSnapshot.join(', ') || '无'}]）`);
+  }
+  // Clear taint when shell input buffer reaches 0
+  if (state.asmIn.shell === 0 && state.shellTaint.size > 0) {
+    state.shellTaint.clear();
+    log('info', '✨ 组装站外壳输入缓存归 0，署名污染池已自动清空！');
+  }
+  render();
+}
+
+function foremanCheck() {
+  if (state.asmIn.shell > 0) {
+    state.asmIn.shell--;
+    log('alert', `🔍 [班长点检纠偏] 发现组装站多出空气件/账实不符，手动外壳输入缓存 -1（剩余=${state.asmIn.shell}），已上传报告并指定扣款责任人！`);
+    if (state.asmIn.shell === 0 && state.shellTaint.size > 0) {
+      state.shellTaint.clear();
+      log('info', '✨ 组装站外壳输入缓存归 0，署名污染池已自动清空！');
+    }
+  } else if (state.asmIn.pcb < 0 || state.asmIn.shell < 0) {
+    state.asmIn.pcb = Math.max(0, state.asmIn.pcb);
+    state.asmIn.shell = Math.max(0, state.asmIn.shell);
+    log('warn', '🔍 班长点检完成：已核对漏扫记录并平账。');
+  } else {
+    log('info', '🔍 班长点检完成：当前工位账实相符，无异常。');
+  }
+  render();
+}
+
+function sendBadShellToQA() {
+  const archivedShell = state.archive.find(x => x.id.startsWith('ANTENSHELL_') && x.enable === 0);
+  if (!archivedShell || state.asmIn.shell <= 0) {
+    return log('warn', '组装站当前没有可送检的已入库外壳（请先扫入外壳再点复活送检）。');
+  }
+  archivedShell.enable = 1;
+  state.asmIn.shell--;
+  state.qaIn.push(archivedShell);
+  log('warn', `♻️ 班长复活坏件 ${archivedShell.id} 送入质检站（保留序列号），组装站外壳缓存自动 -1（剩余=${state.asmIn.shell}）`);
+  if (state.asmIn.shell === 0 && state.shellTaint.size > 0) {
+    state.shellTaint.clear();
+    log('info', '✨ 组装站外壳输入缓存归 0，署名污染池已自动清空！');
+  }
+  render();
+}
+
+function qaRepair() {
+  if (!state.qaIn.length) return log('warn', '质检站输入缓存为空。');
+  const item = state.qaIn.shift();
+  item.repaired = (item.repaired || 0) + 1;
+  item.age = 0; item.lost = false;
+  state.injOut.unshift(item);
+  log('ok', `✅ 质检修复成功：${item.id} 打标「修复x${item.repaired}」，已回流等待重扫入组装站`);
+  render();
+}
+
+function qaScrap() {
+  if (!state.qaIn.length) return log('warn', '质检站输入缓存为空。');
+  const item = state.qaIn.shift();
+  item.enable = 0;
+  log('alert', `🗑️ 质检判定报废：${item.id}（经手人=${item.owner}）。若属技术疏忽→扣钱(可申诉至厂长/工艺所)；若属隐蔽来料损坏→不扣钱追供应商。`);
+  render();
+}
+
+function resetSim() { initState(); }
+
+function render() {
+  document.getElementById('clockVal').textContent = fmtTime(state.minutes);
+  const ls = document.getElementById('lineStatus');
+  ls.textContent = state.lineActive ? '开工中' : '已停机';
+  ls.style.color = state.lineActive ? 'var(--green)' : 'var(--amber)';
+
+  // Warehouse
+  document.getElementById('whInCnt').textContent = state.whIn.length + ' 件';
+  document.getElementById('whInList').innerHTML = state.whIn.map(x => `<span class="pill">${x.id}</span>`).join('') || '<span style="color:var(--muted)">空</span>';
+  document.getElementById('whOutCnt').textContent = state.whOut.length + ' 件';
+  document.getElementById('whOutList').innerHTML = state.whOut.map(x => `<span class="pill ${x.lost?'lost':''}">${x.id} (${x.age}m)</span>`).join('') || '<span style="color:var(--muted)">空</span>';
+
+  // Injection
+  document.getElementById('injOutCnt').textContent = state.injOut.length + ' 件';
+  document.getElementById('injOutList').innerHTML = state.injOut.map(x => {
+    const cls = x.lost ? 'lost' : (x.repaired ? 'repaired' : '');
+    const tag = x.isAir ? '👻' : (x.repaired ? `修复x${x.repaired}` : x.owner);
+    return `<span class="pill ${cls}">${x.id} · ${tag} (${x.age}m)</span>`;
+  }).join('') || '<span style="color:var(--muted)">空</span>';
+
+  // Assembly
+  const setCnt = (elId, val) => {
+    const el = document.getElementById(elId);
+    el.textContent = val;
+    el.className = 'count-val ' + (val < 0 ? 'neg' : (val === 0 ? 'zero' : 'pos'));
+  };
+  setCnt('asmPcbCnt', state.asmIn.pcb);
+  setCnt('asmShellCnt', state.asmIn.shell);
+  document.getElementById('taintList').innerHTML = [...state.shellTaint].map(w => `<span class="pill taint">${w}</span>`).join('') || '<span style="color:var(--muted)">无污染（空）</span>';
+  document.getElementById('asmOutCnt').textContent = state.asmOut.length + ' 件';
+  document.getElementById('asmOutList').innerHTML = state.asmOut.map(x => `<span class="pill">${x.id} [${x.owners.join('+')}]</span>`).join('') || '<span style="color:var(--muted)">空</span>';
+
+  // QA & Archive
+  document.getElementById('qaInCnt').textContent = state.qaIn.length + ' 件';
+  document.getElementById('qaInList').innerHTML = state.qaIn.map(x => `<span class="pill repaired">${x.id} (${x.owner})</span>`).join('') || '<span style="color:var(--muted)">空</span>';
+  const inactive = state.archive.filter(x => x.enable === 0);
+  document.getElementById('archCnt').textContent = inactive.length + ' 条';
+  document.getElementById('archPreview').textContent = inactive.length
+    ? '最近归档: ' + inactive.slice(0, 3).map(x => `${x.id}(${x.owner})`).join(' / ')
+    : '暂无已注销归档记录';
+
+  // Logs
+  document.getElementById('alertCount').textContent = state.alerts ? `累计告警: ${state.alerts}` : '';
+  document.getElementById('logPanel').innerHTML = state.logs.map(l => `<div class="log-entry ${l.level}">[${l.t}] ${l.msg}</div>`).join('');
+}
+
+initState();
+</script>
+</body>
+</html>

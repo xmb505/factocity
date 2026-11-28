@@ -1,0 +1,3312 @@
+{
+  "generated_at": "2026-11-26T22:48:00+08:00",
+  "dataset": {
+    "roster_and_portraits": "https://github.com/execfera/charasort",
+    "data_file": "src/js/data/2025-11-30.js",
+    "data_file_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/js/data/2025-11-30.js",
+    "cn_name_crosscheck": "https://raw.githubusercontent.com/Zzzzzzyt/MoeRanker/main/data/subsets/touhou_new_subset.json"
+  },
+  "notes": [
+    "name_cn / name_ja / race 为模型知识填写，非抓取字段；未能确认者留 null。",
+    "debut 取自 charasort 的 series 列表首个非书籍条目，PC-98 角色单列。",
+    "thwiki.cc / en.touhouwiki.net / touhouwiki.net / baike.baidu.com 全部 403，biligame 正文未含角色图，故未采用。"
+  ],
+  "stats": {
+    "roster_total": 174,
+    "with_image": 168,
+    "with_cn_name": 135,
+    "with_race": 135,
+    "missing_image": 6,
+    "rejected_bad_image": 0
+  },
+  "characters": [
+    {
+      "id": "hakurei-reimu",
+      "name_en": "Hakurei Reimu",
+      "name_cn": "博丽灵梦",
+      "name_ja": "博麗霊夢",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "人类",
+      "file": "raw/c5DqpgX.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/c5DqpgX.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42199,
+      "format": "png",
+      "sha256": "8579367ddf1ffc81"
+    },
+    {
+      "id": "kirisame-marisa",
+      "name_en": "Kirisame Marisa",
+      "name_cn": "雾雨魔理沙",
+      "name_ja": "霧雨魔理沙",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "人类",
+      "file": "raw/tJnkSzK.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/tJnkSzK.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43633,
+      "format": "png",
+      "sha256": "a8fe29e0ab2400c3"
+    },
+    {
+      "id": "rumia",
+      "name_en": "Rumia",
+      "name_cn": "露米娅",
+      "name_ja": "ルーミア",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "妖怪",
+      "file": "raw/0YT7QlS.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/0YT7QlS.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39109,
+      "format": "png",
+      "sha256": "1d27e96e00f83ac3"
+    },
+    {
+      "id": "daiyousei",
+      "name_en": "Daiyousei",
+      "name_cn": "大妖精",
+      "name_ja": "大妖精",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "妖精",
+      "file": "raw/NWlZud3.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/NWlZud3.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38088,
+      "format": "png",
+      "sha256": "3c8c5edc239fb3c4"
+    },
+    {
+      "id": "cirno",
+      "name_en": "Cirno",
+      "name_cn": "琪露诺",
+      "name_ja": "チルノ",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "妖精",
+      "file": "raw/qdveFSy.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/qdveFSy.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37082,
+      "format": "png",
+      "sha256": "121ab98711c19a57"
+    },
+    {
+      "id": "hong-meiling",
+      "name_en": "Hong Meiling",
+      "name_cn": "红美铃",
+      "name_ja": "紅美鈴",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "妖怪",
+      "file": "raw/ptGp0x4.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ptGp0x4.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 45592,
+      "format": "png",
+      "sha256": "0f54cc8f2e1019df"
+    },
+    {
+      "id": "koakuma",
+      "name_en": "Koakuma",
+      "name_cn": "小恶魔",
+      "name_ja": "小悪魔",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "恶魔",
+      "file": "raw/vBKdDm4.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/vBKdDm4.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38823,
+      "format": "png",
+      "sha256": "27ebba48d05a64fd"
+    },
+    {
+      "id": "patchouli-knowledge",
+      "name_en": "Patchouli Knowledge",
+      "name_cn": "帕秋莉·诺蕾姬",
+      "name_ja": "パチュリー・ノーレッジ",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "魔法使",
+      "file": "raw/A7ZnuHo.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/A7ZnuHo.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38338,
+      "format": "png",
+      "sha256": "b12ae01cbbeb3616"
+    },
+    {
+      "id": "izayoi-sakuya",
+      "name_en": "Izayoi Sakuya",
+      "name_cn": "十六夜咲夜",
+      "name_ja": "十六夜咲夜",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "人类",
+      "file": "raw/sgZPf11.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/sgZPf11.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35907,
+      "format": "png",
+      "sha256": "eed96321869d9268"
+    },
+    {
+      "id": "remilia-scarlet",
+      "name_en": "Remilia Scarlet",
+      "name_cn": "蕾米莉亚·斯卡蕾特",
+      "name_ja": "レミリア・スカーレット",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "吸血鬼",
+      "file": "raw/8UX7hKE.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/8UX7hKE.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41942,
+      "format": "png",
+      "sha256": "9bdde1f3335b15dd"
+    },
+    {
+      "id": "flandre-scarlet",
+      "name_en": "Flandre Scarlet",
+      "name_cn": "芙兰朵露·斯卡蕾特",
+      "name_ja": "フランドール・スカーレット",
+      "debut": {
+        "entry": "EoSD",
+        "th": "TH06",
+        "title_cn": "东方红魔乡"
+      },
+      "race": "吸血鬼",
+      "file": "raw/OhaDcnc.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/OhaDcnc.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36632,
+      "format": "png",
+      "sha256": "3b7440e1812360b7"
+    },
+    {
+      "id": "letty-whiterock",
+      "name_en": "Letty Whiterock",
+      "name_cn": "蕾蒂·霍瓦特洛克",
+      "name_ja": "レティ・ホワイトロック",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "妖怪",
+      "file": "raw/MgzqjFK.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/MgzqjFK.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 30803,
+      "format": "png",
+      "sha256": "4d25f60ef8a98a22"
+    },
+    {
+      "id": "chen",
+      "name_en": "Chen",
+      "name_cn": "橙",
+      "name_ja": "橙",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "妖兽",
+      "file": "raw/ohmetZh.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ohmetZh.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39770,
+      "format": "png",
+      "sha256": "f5ec9d04118c086b"
+    },
+    {
+      "id": "alice-margatroid",
+      "name_en": "Alice Margatroid",
+      "name_cn": "爱丽丝·玛格特罗依德",
+      "name_ja": "アリス・マーガトロイド",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "魔法使",
+      "file": "raw/aDIf0pN.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/aDIf0pN.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41953,
+      "format": "png",
+      "sha256": "7f2090fd14a33e90"
+    },
+    {
+      "id": "lily-white",
+      "name_en": "Lily White",
+      "name_cn": "莉莉霍瓦特",
+      "name_ja": "リリーホワイト",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "妖精",
+      "file": "raw/2Pr8b2N.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/2Pr8b2N.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38473,
+      "format": "png",
+      "sha256": "eae5052d1fa3ee33"
+    },
+    {
+      "id": "lunasa-prismriver",
+      "name_en": "Lunasa Prismriver",
+      "name_cn": "露娜萨·普莉兹姆利巴",
+      "name_ja": "ルナサ・プリズムリバー",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "骚灵",
+      "file": "raw/htOMdDQ.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/htOMdDQ.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 33303,
+      "format": "png",
+      "sha256": "7e3b97f77f5bcda9"
+    },
+    {
+      "id": "merlin-prismriver",
+      "name_en": "Merlin Prismriver",
+      "name_cn": "梅露兰·普莉兹姆利巴",
+      "name_ja": "メルラン・プリズムリバー",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "骚灵",
+      "file": "raw/PrRPujP.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/PrRPujP.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 33690,
+      "format": "png",
+      "sha256": "543db0b070470124"
+    },
+    {
+      "id": "lyrica-prismriver",
+      "name_en": "Lyrica Prismriver",
+      "name_cn": "莉莉卡·普莉兹姆利巴",
+      "name_ja": "リリカ・プリズムリバー",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "骚灵",
+      "file": "raw/ze79bFC.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ze79bFC.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39865,
+      "format": "png",
+      "sha256": "c25eec3408c0dab7"
+    },
+    {
+      "id": "konpaku-youmu",
+      "name_en": "Konpaku Youmu",
+      "name_cn": "魂魄妖梦",
+      "name_ja": "魂魄妖夢",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "半人半灵",
+      "file": "raw/WMjyRLJ.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/WMjyRLJ.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34417,
+      "format": "png",
+      "sha256": "e9c549af1df4a860"
+    },
+    {
+      "id": "saigyouji-yuyuko",
+      "name_en": "Saigyouji Yuyuko",
+      "name_cn": "西行寺幽幽子",
+      "name_ja": "西行寺幽々子",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "亡灵",
+      "file": "raw/VT9mTGb.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/VT9mTGb.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39607,
+      "format": "png",
+      "sha256": "6815f0dbc7afe814"
+    },
+    {
+      "id": "yakumo-ran",
+      "name_en": "Yakumo Ran",
+      "name_cn": "八云蓝",
+      "name_ja": "八雲藍",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "妖兽",
+      "file": "raw/rshnJPV.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/rshnJPV.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36474,
+      "format": "png",
+      "sha256": "1b0cd4eb7b1cb3ec"
+    },
+    {
+      "id": "yakumo-yukari",
+      "name_en": "Yakumo Yukari",
+      "name_cn": "八云紫",
+      "name_ja": "八雲紫",
+      "debut": {
+        "entry": "PCB",
+        "th": "TH07",
+        "title_cn": "东方妖妖梦"
+      },
+      "race": "妖怪",
+      "file": "raw/qsceD4I.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/qsceD4I.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 45027,
+      "format": "png",
+      "sha256": "a2d2ace827b6e048"
+    },
+    {
+      "id": "ibuki-suika",
+      "name_en": "Ibuki Suika",
+      "name_cn": "伊吹萃香",
+      "name_ja": "伊吹萃香",
+      "debut": {
+        "entry": "IaMP",
+        "th": "TH07.5",
+        "title_cn": "东方萃梦想"
+      },
+      "race": "鬼",
+      "file": "raw/pLdMjQ3.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/pLdMjQ3.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 40419,
+      "format": "png",
+      "sha256": "297f8e53c957f9ce"
+    },
+    {
+      "id": "wriggle-nightbug",
+      "name_en": "Wriggle Nightbug",
+      "name_cn": "莉格露·奈特巴格",
+      "name_ja": "リグル・ナイトバグ",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "妖怪",
+      "file": "raw/8DLUAPf.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/8DLUAPf.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 27927,
+      "format": "png",
+      "sha256": "86cd0eec7c2df47f"
+    },
+    {
+      "id": "mystia-lorelei",
+      "name_en": "Mystia Lorelei",
+      "name_cn": "米斯蒂娅·萝蕾拉",
+      "name_ja": "ミスティア・ローレライ",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "妖怪",
+      "file": "raw/6KyhLqE.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/6KyhLqE.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38294,
+      "format": "png",
+      "sha256": "c68b2d6bb43a998e"
+    },
+    {
+      "id": "kamishirasawa-keine",
+      "name_en": "Kamishirasawa Keine",
+      "name_cn": "上白泽慧音",
+      "name_ja": "上白沢慧音",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "兽人",
+      "file": "raw/99w0Chm.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/99w0Chm.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41148,
+      "format": "png",
+      "sha256": "a613abd93b935f97"
+    },
+    {
+      "id": "inaba-tewi",
+      "name_en": "Inaba Tewi",
+      "name_cn": "因幡帝",
+      "name_ja": "因幡てゐ",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "妖怪兔",
+      "file": "raw/yqNfNje.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/yqNfNje.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31990,
+      "format": "png",
+      "sha256": "a6167319052d5915"
+    },
+    {
+      "id": "reisen-udongein-inaba",
+      "name_en": "Reisen Udongein Inaba",
+      "name_cn": "铃仙·优昙华院·因幡",
+      "name_ja": "鈴仙・優曇華院・イナバ",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "妖怪兔",
+      "file": "raw/PrYzRcC.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/PrYzRcC.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43484,
+      "format": "png",
+      "sha256": "77cf1753f7c8cf18"
+    },
+    {
+      "id": "yagokoro-eirin",
+      "name_en": "Yagokoro Eirin",
+      "name_cn": "八意永琳",
+      "name_ja": "八意永琳",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "月人",
+      "file": "raw/ceo4DhK.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ceo4DhK.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 33802,
+      "format": "png",
+      "sha256": "1925d5ed3c7a93c4"
+    },
+    {
+      "id": "houraisan-kaguya",
+      "name_en": "Houraisan Kaguya",
+      "name_cn": "蓬莱山辉夜",
+      "name_ja": "蓬莱山輝夜",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "月人",
+      "file": "raw/2YDuTk3.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/2YDuTk3.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 45906,
+      "format": "png",
+      "sha256": "3e1c5a8501874d9c"
+    },
+    {
+      "id": "fujiwara-no-mokou",
+      "name_en": "Fujiwara no Mokou",
+      "name_cn": "藤原妹红",
+      "name_ja": "藤原妹紅",
+      "debut": {
+        "entry": "IN",
+        "th": "TH08",
+        "title_cn": "东方永夜抄"
+      },
+      "race": "不死人",
+      "file": "raw/3zo4VKV.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/3zo4VKV.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 40363,
+      "format": "png",
+      "sha256": "672950dfb9a00126"
+    },
+    {
+      "id": "shameimaru-aya",
+      "name_en": "Shameimaru Aya",
+      "name_cn": "射命丸文",
+      "name_ja": "射命丸文",
+      "debut": {
+        "entry": "PoFV",
+        "th": "TH09",
+        "title_cn": "东方花映塚"
+      },
+      "race": "天狗",
+      "file": "raw/8TLXMST.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/8TLXMST.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34781,
+      "format": "png",
+      "sha256": "39da205d2a8ddf21"
+    },
+    {
+      "id": "medicine-melancholy",
+      "name_en": "Medicine Melancholy",
+      "name_cn": "梅蒂欣·梅兰可莉",
+      "name_ja": "メディスン・メランコリー",
+      "debut": {
+        "entry": "PoFV",
+        "th": "TH09",
+        "title_cn": "东方花映塚"
+      },
+      "race": "人偶",
+      "file": "raw/IImsp7K.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/IImsp7K.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39736,
+      "format": "png",
+      "sha256": "a823b0af7df0fe5b"
+    },
+    {
+      "id": "kazami-yuuka",
+      "name_en": "Kazami Yuuka",
+      "name_cn": "风见幽香",
+      "name_ja": "風見幽香",
+      "debut": {
+        "entry": "PoFV",
+        "th": "TH09",
+        "title_cn": "东方花映塚"
+      },
+      "race": "妖怪",
+      "file": "raw/MZXJQq5.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/MZXJQq5.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39960,
+      "format": "png",
+      "sha256": "4356a4df18d69b48"
+    },
+    {
+      "id": "onozuka-komachi",
+      "name_en": "Onozuka Komachi",
+      "name_cn": "小野冢小町",
+      "name_ja": "小野塚小町",
+      "debut": {
+        "entry": "PoFV",
+        "th": "TH09",
+        "title_cn": "东方花映塚"
+      },
+      "race": "死神",
+      "file": "raw/aX4WIH8.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/aX4WIH8.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 46178,
+      "format": "png",
+      "sha256": "fafb05819e7bf5a2"
+    },
+    {
+      "id": "shiki-eiki-yamaxanadu",
+      "name_en": "Shiki Eiki, Yamaxanadu",
+      "name_cn": "四季映姬·夜摩仙那度",
+      "name_ja": "四季映姫・ヤマザナドゥ",
+      "debut": {
+        "entry": "PoFV",
+        "th": "TH09",
+        "title_cn": "东方花映塚"
+      },
+      "race": "阎魔",
+      "file": "raw/nPBvatH.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/nPBvatH.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41546,
+      "format": "png",
+      "sha256": "b8c8215f414cd31f"
+    },
+    {
+      "id": "aki-shizuha",
+      "name_en": "Aki Shizuha",
+      "name_cn": "秋静叶",
+      "name_ja": "秋静葉",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "女神",
+      "file": "raw/3pDRgvR.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/3pDRgvR.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 28795,
+      "format": "png",
+      "sha256": "e2c5e9189b634d0d"
+    },
+    {
+      "id": "aki-minoriko",
+      "name_en": "Aki Minoriko",
+      "name_cn": "秋穰子",
+      "name_ja": "秋穣子",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "女神",
+      "file": "raw/bV0DaN7.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/bV0DaN7.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35164,
+      "format": "png",
+      "sha256": "38253151aa698e26"
+    },
+    {
+      "id": "kagiyama-hina",
+      "name_en": "Kagiyama Hina",
+      "name_cn": "键山雏",
+      "name_ja": "鍵山雛",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "妖怪",
+      "file": "raw/J11NjNj.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/J11NjNj.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44201,
+      "format": "png",
+      "sha256": "5d5d107dc4987929"
+    },
+    {
+      "id": "kawashiro-nitori",
+      "name_en": "Kawashiro Nitori",
+      "name_cn": "河城荷取",
+      "name_ja": "河城にとり",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "河童",
+      "file": "raw/4Ufced2.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/4Ufced2.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44447,
+      "format": "png",
+      "sha256": "1a0fcc9b46d3ef9f"
+    },
+    {
+      "id": "inubashiri-momiji",
+      "name_en": "Inubashiri Momiji",
+      "name_cn": "犬走椛",
+      "name_ja": "犬走椛",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "天狗",
+      "file": "raw/qGMjnYk.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/qGMjnYk.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34026,
+      "format": "png",
+      "sha256": "457f9ddf82bd5722"
+    },
+    {
+      "id": "kochiya-sanae",
+      "name_en": "Kochiya Sanae",
+      "name_cn": "东风谷早苗",
+      "name_ja": "東風谷早苗",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "人类",
+      "file": "raw/ATTRSWU.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ATTRSWU.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44845,
+      "format": "png",
+      "sha256": "9c23fe22b05965cb"
+    },
+    {
+      "id": "yasaka-kanako",
+      "name_en": "Yasaka Kanako",
+      "name_cn": "八坂神奈子",
+      "name_ja": "八坂神奈子",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "神明",
+      "file": "raw/nQ78Lz7.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/nQ78Lz7.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 45171,
+      "format": "png",
+      "sha256": "c1b1481a7a952d01"
+    },
+    {
+      "id": "moriya-suwako",
+      "name_en": "Moriya Suwako",
+      "name_cn": "洩矢诹访子",
+      "name_ja": "洩矢諏訪子",
+      "debut": {
+        "entry": "MoF",
+        "th": "TH10",
+        "title_cn": "东方风神录"
+      },
+      "race": "神明",
+      "file": "raw/yJaD5ZV.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/yJaD5ZV.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38217,
+      "format": "png",
+      "sha256": "beeded345f0d0992"
+    },
+    {
+      "id": "nagae-iku",
+      "name_en": "Nagae Iku",
+      "name_cn": "永江衣玖",
+      "name_ja": "永江衣玖",
+      "debut": {
+        "entry": "SWR",
+        "th": "TH10.5",
+        "title_cn": "东方绯想天"
+      },
+      "race": "龙宫使者",
+      "file": "raw/xgAlECj.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/xgAlECj.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42219,
+      "format": "png",
+      "sha256": "e34a9cc873da862a"
+    },
+    {
+      "id": "hinanawi-tenshi",
+      "name_en": "Hinanawi Tenshi",
+      "name_cn": "比那名居天子",
+      "name_ja": "比那名居天子",
+      "debut": {
+        "entry": "SWR",
+        "th": "TH10.5",
+        "title_cn": "东方绯想天"
+      },
+      "race": "天人",
+      "file": "raw/tZLYivt.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/tZLYivt.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42602,
+      "format": "png",
+      "sha256": "1a5c779a7e8cc490"
+    },
+    {
+      "id": "kisume",
+      "name_en": "Kisume",
+      "name_cn": "琪斯美",
+      "name_ja": "キスメ",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "妖怪",
+      "file": "raw/VgJgaEf.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/VgJgaEf.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39245,
+      "format": "png",
+      "sha256": "f07276ab93d8c6be"
+    },
+    {
+      "id": "kurodani-yamame",
+      "name_en": "Kurodani Yamame",
+      "name_cn": "黑谷山女",
+      "name_ja": "黒谷ヤマメ",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "妖怪",
+      "file": "raw/sqgJ2St.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/sqgJ2St.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35579,
+      "format": "png",
+      "sha256": "b01f11f30c0f6bf3"
+    },
+    {
+      "id": "mizuhashi-parsee",
+      "name_en": "Mizuhashi Parsee",
+      "name_cn": "水桥帕露西",
+      "name_ja": "水橋パルスィ",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "妖怪",
+      "file": "raw/lkoAJod.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/lkoAJod.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44489,
+      "format": "png",
+      "sha256": "2ca34ed56a9084f3"
+    },
+    {
+      "id": "hoshiguma-yuugi",
+      "name_en": "Hoshiguma Yuugi",
+      "name_cn": "星熊勇仪",
+      "name_ja": "星熊勇儀",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "鬼",
+      "file": "raw/tDO653L.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/tDO653L.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35430,
+      "format": "png",
+      "sha256": "2742b4aae21103b8"
+    },
+    {
+      "id": "komeiji-satori",
+      "name_en": "Komeiji Satori",
+      "name_cn": "古明地觉",
+      "name_ja": "古明地さとり",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "妖怪",
+      "file": "raw/dup7Nt6.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/dup7Nt6.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42392,
+      "format": "png",
+      "sha256": "3d041f86f6ee24fc"
+    },
+    {
+      "id": "kaenbyou-rin-orin",
+      "name_en": "Kaenbyou Rin (Orin)",
+      "name_cn": "火焰猫燐",
+      "name_ja": "火焔猫燐",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "妖怪",
+      "file": "raw/uQjbw1W.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/uQjbw1W.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34878,
+      "format": "png",
+      "sha256": "590ad99e415b1939"
+    },
+    {
+      "id": "reiuji-utsuho-okuu",
+      "name_en": "Reiuji Utsuho (Okuu)",
+      "name_cn": "灵乌路空",
+      "name_ja": "霊烏路空",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "妖怪",
+      "file": "raw/DfdaXPW.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/DfdaXPW.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39711,
+      "format": "png",
+      "sha256": "a80e41d58c8066d4"
+    },
+    {
+      "id": "komeiji-koishi",
+      "name_en": "Komeiji Koishi",
+      "name_cn": "古明地恋",
+      "name_ja": "古明地こいし",
+      "debut": {
+        "entry": "SA",
+        "th": "TH11",
+        "title_cn": "东方地灵殿"
+      },
+      "race": "妖怪",
+      "file": "raw/wVCcens.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/wVCcens.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44514,
+      "format": "png",
+      "sha256": "30bb57e91aa5c85b"
+    },
+    {
+      "id": "nazrin",
+      "name_en": "Nazrin",
+      "name_cn": "娜兹玲",
+      "name_ja": "ナズーリン",
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": "妖怪",
+      "file": "raw/EpHQbiY.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/EpHQbiY.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 33665,
+      "format": "png",
+      "sha256": "e75c53beca28ee51"
+    },
+    {
+      "id": "tatara-kogasa",
+      "name_en": "Tatara Kogasa",
+      "name_cn": "多多良小伞",
+      "name_ja": "多々良小傘",
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": "妖怪",
+      "file": "raw/kJbv4dc.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/kJbv4dc.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35242,
+      "format": "png",
+      "sha256": "d27db40225519ceb"
+    },
+    {
+      "id": "kumoi-ichirin",
+      "name_en": "Kumoi Ichirin",
+      "name_cn": "云居一轮",
+      "name_ja": "雲居一輪",
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": "人类",
+      "file": "raw/Fyn5yVx.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Fyn5yVx.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36746,
+      "format": "png",
+      "sha256": "0b83e5991da5833f"
+    },
+    {
+      "id": "murasa-minamitsu",
+      "name_en": "Murasa Minamitsu",
+      "name_cn": "村纱水蜜",
+      "name_ja": "村紗水蜜",
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": "船幽灵",
+      "file": "raw/39KYpvW.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/39KYpvW.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31568,
+      "format": "png",
+      "sha256": "caeb9c6d9b99f413"
+    },
+    {
+      "id": "toramaru-shou",
+      "name_en": "Toramaru Shou",
+      "name_cn": "寅丸星",
+      "name_ja": "寅丸星",
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": "妖怪",
+      "file": "raw/5yihisu.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/5yihisu.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 40851,
+      "format": "png",
+      "sha256": "febbf105019d5f9c"
+    },
+    {
+      "id": "hijiri-byakuren",
+      "name_en": "Hijiri Byakuren",
+      "name_cn": "圣白莲",
+      "name_ja": "聖白蓮",
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": "魔法使",
+      "file": "raw/2ppPxny.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/2ppPxny.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34582,
+      "format": "png",
+      "sha256": "8adc0f23e067fe15"
+    },
+    {
+      "id": "houjuu-nue",
+      "name_en": "Houjuu Nue",
+      "name_cn": "封兽鵺",
+      "name_ja": "封獣ぬえ",
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": "妖怪",
+      "file": "raw/zL4S8Mj.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/zL4S8Mj.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44244,
+      "format": "png",
+      "sha256": "7a4be14dcfc8375f"
+    },
+    {
+      "id": "himekaidou-hatate",
+      "name_en": "Himekaidou Hatate",
+      "name_cn": "姬海棠果",
+      "name_ja": "姫海棠はたて",
+      "debut": {
+        "entry": "DS",
+        "th": "TH12.5",
+        "title_cn": "Double Spoiler"
+      },
+      "race": "天狗",
+      "file": "raw/LgvoTaJ.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/LgvoTaJ.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 47620,
+      "format": "png",
+      "sha256": "ec687a618f9ced24"
+    },
+    {
+      "id": "sunny-milk",
+      "name_en": "Sunny Milk",
+      "name_cn": "桑尼米尔克",
+      "name_ja": "サニーミルク",
+      "debut": {
+        "entry": "GFW",
+        "th": "TH12.8",
+        "title_cn": "妖精大战争"
+      },
+      "race": "妖精",
+      "file": "raw/VbqXiB6.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/VbqXiB6.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43803,
+      "format": "png",
+      "sha256": "167e9c4824881c81"
+    },
+    {
+      "id": "luna-child",
+      "name_en": "Luna Child",
+      "name_cn": "露娜切露德",
+      "name_ja": "ルナチャイルド",
+      "debut": {
+        "entry": "GFW",
+        "th": "TH12.8",
+        "title_cn": "妖精大战争"
+      },
+      "race": "妖精",
+      "file": "raw/OBqgP48.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/OBqgP48.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39835,
+      "format": "png",
+      "sha256": "e459e7d857378ada"
+    },
+    {
+      "id": "star-sapphire",
+      "name_en": "Star Sapphire",
+      "name_cn": "斯塔萨菲雅",
+      "name_ja": "スターサファイア",
+      "debut": {
+        "entry": "GFW",
+        "th": "TH12.8",
+        "title_cn": "妖精大战争"
+      },
+      "race": "妖精",
+      "file": "raw/sNw61ap.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/sNw61ap.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42590,
+      "format": "png",
+      "sha256": "49cd748d6ab1535d"
+    },
+    {
+      "id": "kasodani-kyouko",
+      "name_en": "Kasodani Kyouko",
+      "name_cn": "幽谷响子",
+      "name_ja": "幽谷響子",
+      "debut": {
+        "entry": "TD",
+        "th": "TH13",
+        "title_cn": "东方神灵庙"
+      },
+      "race": "妖怪",
+      "file": "raw/sLiqEBA.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/sLiqEBA.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38484,
+      "format": "png",
+      "sha256": "60241335b5944f9a"
+    },
+    {
+      "id": "miyako-yoshika",
+      "name_en": "Miyako Yoshika",
+      "name_cn": "宫古芳香",
+      "name_ja": "宮古芳香",
+      "debut": {
+        "entry": "TD",
+        "th": "TH13",
+        "title_cn": "东方神灵庙"
+      },
+      "race": "僵尸",
+      "file": "raw/6jq6eh6.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/6jq6eh6.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31967,
+      "format": "png",
+      "sha256": "a77181721e698d74"
+    },
+    {
+      "id": "kaku-seiga",
+      "name_en": "Kaku Seiga",
+      "name_cn": "霍青娥",
+      "name_ja": "霍青娥",
+      "debut": {
+        "entry": "TD",
+        "th": "TH13",
+        "title_cn": "东方神灵庙"
+      },
+      "race": "邪仙",
+      "file": "raw/090hLPL.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/090hLPL.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36825,
+      "format": "png",
+      "sha256": "b7d74b458761157a"
+    },
+    {
+      "id": "soga-no-tojiko",
+      "name_en": "Soga no Tojiko",
+      "name_cn": "苏我屠自古",
+      "name_ja": "蘇我屠自古",
+      "debut": {
+        "entry": "TD",
+        "th": "TH13",
+        "title_cn": "东方神灵庙"
+      },
+      "race": "亡灵",
+      "file": "raw/y0UXwFO.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/y0UXwFO.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 30911,
+      "format": "png",
+      "sha256": "98845e0145b39cb8"
+    },
+    {
+      "id": "mononobe-no-futo",
+      "name_en": "Mononobe no Futo",
+      "name_cn": "物部布都",
+      "name_ja": "物部布都",
+      "debut": {
+        "entry": "TD",
+        "th": "TH13",
+        "title_cn": "东方神灵庙"
+      },
+      "race": "人类",
+      "file": "raw/WTZ97LE.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/WTZ97LE.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35522,
+      "format": "png",
+      "sha256": "b8b2a204457918a8"
+    },
+    {
+      "id": "toyosatomimi-no-miko",
+      "name_en": "Toyosatomimi no Miko",
+      "name_cn": "丰聪耳神子",
+      "name_ja": "豊聡耳神子",
+      "debut": {
+        "entry": "TD",
+        "th": "TH13",
+        "title_cn": "东方神灵庙"
+      },
+      "race": "圣人",
+      "file": "raw/3Xiqd22.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/3Xiqd22.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 40315,
+      "format": "png",
+      "sha256": "8a705a88ad21874d"
+    },
+    {
+      "id": "futatsuiwa-mamizou",
+      "name_en": "Futatsuiwa Mamizou",
+      "name_cn": "二岩猯藏",
+      "name_ja": "二ッ岩マミゾウ",
+      "debut": {
+        "entry": "TD",
+        "th": "TH13",
+        "title_cn": "东方神灵庙"
+      },
+      "race": "妖怪",
+      "file": "raw/gMpWdmA.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/gMpWdmA.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41510,
+      "format": "png",
+      "sha256": "99a689cc898cd1fd"
+    },
+    {
+      "id": "hata-no-kokoro",
+      "name_en": "Hata no Kokoro",
+      "name_cn": "秦心",
+      "name_ja": "秦こころ",
+      "debut": {
+        "entry": "HM",
+        "th": "TH13.5",
+        "title_cn": "东方心绮楼"
+      },
+      "race": "面灵",
+      "file": "raw/fxCGmUk.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/fxCGmUk.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 46915,
+      "format": "png",
+      "sha256": "ab92c35c2277191b"
+    },
+    {
+      "id": "wakasagihime",
+      "name_en": "Wakasagihime",
+      "name_cn": "若鹭姬",
+      "name_ja": "わかさぎ姫",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "人鱼",
+      "file": "raw/brWCLVx.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/brWCLVx.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 47624,
+      "format": "png",
+      "sha256": "c232f14059033a14"
+    },
+    {
+      "id": "sekibanki",
+      "name_en": "Sekibanki",
+      "name_cn": "赤蛮奇",
+      "name_ja": "赤蛮奇",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "妖怪",
+      "file": "raw/VAMLiJD.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/VAMLiJD.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35167,
+      "format": "png",
+      "sha256": "6c1eb27d73701d01"
+    },
+    {
+      "id": "imaizumi-kagerou",
+      "name_en": "Imaizumi Kagerou",
+      "name_cn": "今泉影狼",
+      "name_ja": "今泉影狼",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "狼女",
+      "file": "raw/qwwL0bB.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/qwwL0bB.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39106,
+      "format": "png",
+      "sha256": "f2e722121fc52652"
+    },
+    {
+      "id": "tsukumo-benben",
+      "name_en": "Tsukumo Benben",
+      "name_cn": "九十九弁弁",
+      "name_ja": "九十九弁々",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "付丧神",
+      "file": "raw/vWNeMaH.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/vWNeMaH.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 47889,
+      "format": "png",
+      "sha256": "742e6feae40b994b"
+    },
+    {
+      "id": "tsukumo-yatsuhashi",
+      "name_en": "Tsukumo Yatsuhashi",
+      "name_cn": "九十九八桥",
+      "name_ja": "九十九八橋",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "付丧神",
+      "file": "raw/EJFQHQN.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/EJFQHQN.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35845,
+      "format": "png",
+      "sha256": "45fd3df96e023d00"
+    },
+    {
+      "id": "kijin-seija",
+      "name_en": "Kijin Seija",
+      "name_cn": "鬼人正邪",
+      "name_ja": "鬼人正邪",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "妖怪",
+      "file": "raw/16RUacj.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/16RUacj.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37951,
+      "format": "png",
+      "sha256": "0a78b4c080f40a02"
+    },
+    {
+      "id": "sukuna-shinmyoumaru",
+      "name_en": "Sukuna Shinmyoumaru",
+      "name_cn": "少名针妙丸",
+      "name_ja": "少名針妙丸",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "小人",
+      "file": "raw/Zl2tN7W.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Zl2tN7W.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 47193,
+      "format": "png",
+      "sha256": "a418d61e680881c2"
+    },
+    {
+      "id": "horikawa-raiko",
+      "name_en": "Horikawa Raiko",
+      "name_cn": "堀川雷鼓",
+      "name_ja": "堀川雷鼓",
+      "debut": {
+        "entry": "DDC",
+        "th": "TH14",
+        "title_cn": "东方辉针城"
+      },
+      "race": "付丧神",
+      "file": "raw/SLLEccR.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/SLLEccR.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37348,
+      "format": "png",
+      "sha256": "3895be00f74e42ca"
+    },
+    {
+      "id": "usami-sumireko",
+      "name_en": "Usami Sumireko",
+      "name_cn": "宇佐见堇子",
+      "name_ja": "宇佐見菫子",
+      "debut": {
+        "entry": "ULiL",
+        "th": "TH14.5",
+        "title_cn": "东方深秘录"
+      },
+      "race": "人类",
+      "file": "raw/mc7ICW6.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/mc7ICW6.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44139,
+      "format": "png",
+      "sha256": "efa28c4d26abe0b9"
+    },
+    {
+      "id": "seiran",
+      "name_en": "Seiran",
+      "name_cn": "清兰",
+      "name_ja": "清蘭",
+      "debut": {
+        "entry": "LoLK",
+        "th": "TH15",
+        "title_cn": "东方绀珠传"
+      },
+      "race": "月兔",
+      "file": "raw/0ra00WG.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/0ra00WG.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34587,
+      "format": "png",
+      "sha256": "c97966e499b41ceb"
+    },
+    {
+      "id": "ringo",
+      "name_en": "Ringo",
+      "name_cn": "铃瑚",
+      "name_ja": "鈴瑚",
+      "debut": {
+        "entry": "LoLK",
+        "th": "TH15",
+        "title_cn": "东方绀珠传"
+      },
+      "race": "月兔",
+      "file": "raw/xQOsFlZ.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/xQOsFlZ.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37125,
+      "format": "png",
+      "sha256": "0af5688fa45e6045"
+    },
+    {
+      "id": "doremy-sweet",
+      "name_en": "Doremy Sweet",
+      "name_cn": "哆来咪·苏伊特",
+      "name_ja": "ドレミー・スイート",
+      "debut": {
+        "entry": "LoLK",
+        "th": "TH15",
+        "title_cn": "东方绀珠传"
+      },
+      "race": "梦魔",
+      "file": "raw/rGS7dyn.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/rGS7dyn.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34081,
+      "format": "png",
+      "sha256": "273e96ee0412eecb"
+    },
+    {
+      "id": "kishin-sagume",
+      "name_en": "Kishin Sagume",
+      "name_cn": "稀神探女",
+      "name_ja": "稀神サグメ",
+      "debut": {
+        "entry": "LoLK",
+        "th": "TH15",
+        "title_cn": "东方绀珠传"
+      },
+      "race": "月人",
+      "file": "raw/HLT338X.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/HLT338X.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 33630,
+      "format": "png",
+      "sha256": "7dbf2f931b1eaf9a"
+    },
+    {
+      "id": "clownpiece",
+      "name_en": "Clownpiece",
+      "name_cn": "克劳恩皮丝",
+      "name_ja": "クラウンピース",
+      "debut": {
+        "entry": "LoLK",
+        "th": "TH15",
+        "title_cn": "东方绀珠传"
+      },
+      "race": "妖精",
+      "file": "raw/9Jje7ZQ.jpg",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/9Jje7ZQ.jpg",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35317,
+      "format": "jpeg",
+      "sha256": "dd75466b7a89850c"
+    },
+    {
+      "id": "junko",
+      "name_en": "Junko",
+      "name_cn": "纯狐",
+      "name_ja": "純狐",
+      "debut": {
+        "entry": "LoLK",
+        "th": "TH15",
+        "title_cn": "东方绀珠传"
+      },
+      "race": "神灵",
+      "file": "raw/NsfLZjY.jpg",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/NsfLZjY.jpg",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 33684,
+      "format": "jpeg",
+      "sha256": "96bff04da238cbc8"
+    },
+    {
+      "id": "hecatia-lapislazuli",
+      "name_en": "Hecatia Lapislazuli",
+      "name_cn": "赫卡提亚·拉碧斯拉祖利",
+      "name_ja": "ヘカーティア・ラピスラズリ",
+      "debut": {
+        "entry": "LoLK",
+        "th": "TH15",
+        "title_cn": "东方绀珠传"
+      },
+      "race": "神灵",
+      "file": "raw/EH3Ulol.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/EH3Ulol.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 51485,
+      "format": "png",
+      "sha256": "985b4a7c20684a47"
+    },
+    {
+      "id": "eternity-larva",
+      "name_en": "Eternity Larva",
+      "name_cn": "爱塔妮缇拉尔瓦",
+      "name_ja": "エタニティラルバ",
+      "debut": {
+        "entry": "HSiFS",
+        "th": "TH16",
+        "title_cn": "东方天空璋"
+      },
+      "race": "妖精",
+      "file": "raw/ql5KxJH.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ql5KxJH.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41515,
+      "format": "png",
+      "sha256": "bba19b53a7530b9e"
+    },
+    {
+      "id": "sakata-nemuno",
+      "name_en": "Sakata Nemuno",
+      "name_cn": "坂田合欢",
+      "name_ja": "坂田ネムノ",
+      "debut": {
+        "entry": "HSiFS",
+        "th": "TH16",
+        "title_cn": "东方天空璋"
+      },
+      "race": "山姥",
+      "file": "raw/gYFhJ3Y.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/gYFhJ3Y.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43697,
+      "format": "png",
+      "sha256": "78d58f2dd5075ee0"
+    },
+    {
+      "id": "komano-aunn",
+      "name_en": "Komano Aunn",
+      "name_cn": "高丽野阿吽",
+      "name_ja": "高麗野あうん",
+      "debut": {
+        "entry": "HSiFS",
+        "th": "TH16",
+        "title_cn": "东方天空璋"
+      },
+      "race": "狛犬",
+      "file": "raw/wWUStkF.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/wWUStkF.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44292,
+      "format": "png",
+      "sha256": "c8aaa925062c0c2e"
+    },
+    {
+      "id": "yatadera-narumi",
+      "name_en": "Yatadera Narumi",
+      "name_cn": "矢田寺成美",
+      "name_ja": "矢田寺成美",
+      "debut": {
+        "entry": "HSiFS",
+        "th": "TH16",
+        "title_cn": "东方天空璋"
+      },
+      "race": "地藏",
+      "file": "raw/wrPVhAo.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/wrPVhAo.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 40956,
+      "format": "png",
+      "sha256": "5f5d7ff1b2253e7c"
+    },
+    {
+      "id": "nishida-satono",
+      "name_en": "Nishida Satono",
+      "name_cn": "尔子田里乃",
+      "name_ja": "爾子田里乃",
+      "debut": {
+        "entry": "HSiFS",
+        "th": "TH16",
+        "title_cn": "东方天空璋"
+      },
+      "race": "妖精",
+      "file": "raw/8w9gAy2.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/8w9gAy2.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44611,
+      "format": "png",
+      "sha256": "8656f8877fab5057"
+    },
+    {
+      "id": "teireida-mai",
+      "name_en": "Teireida Mai",
+      "name_cn": "丁礼田舞",
+      "name_ja": "丁礼田舞",
+      "debut": {
+        "entry": "HSiFS",
+        "th": "TH16",
+        "title_cn": "东方天空璋"
+      },
+      "race": "妖精",
+      "file": "raw/DesAqAC.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/DesAqAC.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 46093,
+      "format": "png",
+      "sha256": "9801acc93de7dfb8"
+    },
+    {
+      "id": "matara-okina",
+      "name_en": "Matara Okina",
+      "name_cn": "摩多罗隐岐奈",
+      "name_ja": "摩多羅隠岐奈",
+      "debut": {
+        "entry": "HSiFS",
+        "th": "TH16",
+        "title_cn": "东方天空璋"
+      },
+      "race": "秘神",
+      "file": "raw/icWvMyo.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/icWvMyo.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 51715,
+      "format": "png",
+      "sha256": "8c26c43a8677afcf"
+    },
+    {
+      "id": "yorigami-shion",
+      "name_en": "Yorigami Shion",
+      "name_cn": "依神紫苑",
+      "name_ja": "依神紫苑",
+      "debut": {
+        "entry": "AoCF",
+        "th": "TH15.5",
+        "title_cn": "东方凭依华"
+      },
+      "race": "贫穷神",
+      "file": "raw/LenxXR4.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/LenxXR4.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42539,
+      "format": "png",
+      "sha256": "41e8141b00fbd37e"
+    },
+    {
+      "id": "yorigami-joon",
+      "name_en": "Yorigami Joon",
+      "name_cn": "依神女苑",
+      "name_ja": "依神女苑",
+      "debut": {
+        "entry": "AoCF",
+        "th": "TH15.5",
+        "title_cn": "东方凭依华"
+      },
+      "race": "疫病神",
+      "file": "raw/V9OznT1.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/V9OznT1.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 51458,
+      "format": "png",
+      "sha256": "3e2170308f32ba14"
+    },
+    {
+      "id": "ebisu-eika",
+      "name_en": "Ebisu Eika",
+      "name_cn": "戎璎花",
+      "name_ja": "戎瓔花",
+      "debut": {
+        "entry": "WBaWC",
+        "th": "TH17",
+        "title_cn": "东方鬼形兽"
+      },
+      "race": "人类",
+      "file": "raw/Ke3316E.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Ke3316E.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31432,
+      "format": "png",
+      "sha256": "54534fc956e31872"
+    },
+    {
+      "id": "ushizaki-urumi",
+      "name_en": "Ushizaki Urumi",
+      "name_cn": "牛崎润美",
+      "name_ja": "牛崎潤美",
+      "debut": {
+        "entry": "WBaWC",
+        "th": "TH17",
+        "title_cn": "东方鬼形兽"
+      },
+      "race": "妖怪",
+      "file": "raw/ru2vIIW.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ru2vIIW.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 40118,
+      "format": "png",
+      "sha256": "b1f74ef79ffcc36e"
+    },
+    {
+      "id": "niwatari-kutaka",
+      "name_en": "Niwatari Kutaka",
+      "name_cn": "庭渡久侘歌",
+      "name_ja": "庭渡久侘歌",
+      "debut": {
+        "entry": "WBaWC",
+        "th": "TH17",
+        "title_cn": "东方鬼形兽"
+      },
+      "race": "神明",
+      "file": "raw/QTQt0ZL.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/QTQt0ZL.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37213,
+      "format": "png",
+      "sha256": "d399e3669648398b"
+    },
+    {
+      "id": "kicchou-yachie",
+      "name_en": "Kicchou Yachie",
+      "name_cn": "吉吊八千慧",
+      "name_ja": "吉弔八千慧",
+      "debut": {
+        "entry": "WBaWC",
+        "th": "TH17",
+        "title_cn": "东方鬼形兽"
+      },
+      "race": "妖怪",
+      "file": "raw/CzcIMxF.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/CzcIMxF.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34627,
+      "format": "png",
+      "sha256": "eff5c2ec9d704c9f"
+    },
+    {
+      "id": "joutouguu-mayumi",
+      "name_en": "Joutouguu Mayumi",
+      "name_cn": "杖刀偶磨弓",
+      "name_ja": "杖刀偶磨弓",
+      "debut": {
+        "entry": "WBaWC",
+        "th": "TH17",
+        "title_cn": "东方鬼形兽"
+      },
+      "race": "埴轮",
+      "file": "raw/GxeziYO.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/GxeziYO.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31399,
+      "format": "png",
+      "sha256": "c11a738f41e14281"
+    },
+    {
+      "id": "haniyasushin-keiki",
+      "name_en": "Haniyasushin Keiki",
+      "name_cn": "埴安神袿姬",
+      "name_ja": "埴安神袿姫",
+      "debut": {
+        "entry": "WBaWC",
+        "th": "TH17",
+        "title_cn": "东方鬼形兽"
+      },
+      "race": "神明",
+      "file": "raw/Z4jclTi.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Z4jclTi.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 47146,
+      "format": "png",
+      "sha256": "5e51a87929a185f9"
+    },
+    {
+      "id": "kurokoma-saki",
+      "name_en": "Kurokoma Saki",
+      "name_cn": "骊驹早鬼",
+      "name_ja": "驪駒早鬼",
+      "debut": {
+        "entry": "WBaWC",
+        "th": "TH17",
+        "title_cn": "东方鬼形兽"
+      },
+      "race": "天马",
+      "file": "raw/H2v2GPy.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/H2v2GPy.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38303,
+      "format": "png",
+      "sha256": "3f21400997ecba39"
+    },
+    {
+      "id": "goutokuji-mike",
+      "name_en": "Goutokuji Mike",
+      "name_cn": "豪德寺三花",
+      "name_ja": "豪徳寺ミケ",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "妖怪",
+      "file": "raw/FltSdtv.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/FltSdtv.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 29053,
+      "format": "png",
+      "sha256": "c6ebdf4dc663dc64"
+    },
+    {
+      "id": "yamashiro-takane",
+      "name_en": "Yamashiro Takane",
+      "name_cn": "山城高岭",
+      "name_ja": "山城たかね",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "天狗",
+      "file": "raw/Aaq99GQ.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Aaq99GQ.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35556,
+      "format": "png",
+      "sha256": "6f0b862ffab21ea2"
+    },
+    {
+      "id": "komakusa-sannyo",
+      "name_en": "Komakusa Sannyo",
+      "name_cn": "驹草山如",
+      "name_ja": "駒草山如",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "山女郎",
+      "file": "raw/DKupiv1.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/DKupiv1.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36220,
+      "format": "png",
+      "sha256": "4854d2a0a63ced5f"
+    },
+    {
+      "id": "tamatsukuri-misumaru",
+      "name_en": "Tamatsukuri Misumaru",
+      "name_cn": "玉造魅须丸",
+      "name_ja": "玉造魅須丸",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "神明",
+      "file": "raw/0V9jLUm.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/0V9jLUm.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34649,
+      "format": "png",
+      "sha256": "05a2553531edf873"
+    },
+    {
+      "id": "kudamaki-tsukasa",
+      "name_en": "Kudamaki Tsukasa",
+      "name_cn": "菅牧典",
+      "name_ja": "菅牧典",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "狐",
+      "file": "raw/hiKwpr7.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/hiKwpr7.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 28422,
+      "format": "png",
+      "sha256": "9087856629d94460"
+    },
+    {
+      "id": "iizunamaru-megumu",
+      "name_en": "Iizunamaru Megumu",
+      "name_cn": "饭纲丸龙",
+      "name_ja": "飯綱丸龍",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "天狗",
+      "file": "raw/4fhGB1j.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/4fhGB1j.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36823,
+      "format": "png",
+      "sha256": "a53eed53c2fa0ab4"
+    },
+    {
+      "id": "tenkyuu-chimata",
+      "name_en": "Tenkyuu Chimata",
+      "name_cn": "天弓千亦",
+      "name_ja": "天弓千亦",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "神明",
+      "file": "raw/7ebXBQi.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/7ebXBQi.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44354,
+      "format": "png",
+      "sha256": "5806926c63012656"
+    },
+    {
+      "id": "himemushi-momoyo",
+      "name_en": "Himemushi Momoyo",
+      "name_cn": "姬虫百百世",
+      "name_ja": "姫虫百々世",
+      "debut": {
+        "entry": "UM",
+        "th": "TH18",
+        "title_cn": "东方虹龙洞"
+      },
+      "race": "妖怪",
+      "file": "raw/UG0f5r4.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/UG0f5r4.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39718,
+      "format": "png",
+      "sha256": "b83f18537068ae2a"
+    },
+    {
+      "id": "toutetsu-yuuma",
+      "name_en": "Toutetsu Yuuma",
+      "name_cn": "饕餮尤魔",
+      "name_ja": "饕餮尤魔",
+      "debut": {
+        "entry": "17.5",
+        "th": "TH17.5",
+        "title_cn": "东方刚欲异闻"
+      },
+      "race": "兽",
+      "file": "raw/WEbfrcr.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/WEbfrcr.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42961,
+      "format": "png",
+      "sha256": "522adf4e241228f7"
+    },
+    {
+      "id": "son-biten",
+      "name_en": "Son Biten",
+      "name_cn": "孙美天",
+      "name_ja": "孫美天",
+      "debut": {
+        "entry": "UDoALG",
+        "th": "TH19",
+        "title_cn": "东方兽王园"
+      },
+      "race": "妖怪",
+      "file": null,
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/111176253_p0.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)"
+    },
+    {
+      "id": "mitsugashira-enoko",
+      "name_en": "Mitsugashira Enoko",
+      "name_cn": "三头慧之子",
+      "name_ja": "三頭慧ノ子",
+      "debut": {
+        "entry": "UDoALG",
+        "th": "TH19",
+        "title_cn": "东方兽王园"
+      },
+      "race": "妖怪",
+      "file": null,
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/111420339_p0.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)"
+    },
+    {
+      "id": "tenkajin-chiyari",
+      "name_en": "Tenkajin Chiyari",
+      "name_cn": "天火人血枪",
+      "name_ja": "天火人ちやり",
+      "debut": {
+        "entry": "UDoALG",
+        "th": "TH19",
+        "title_cn": "东方兽王园"
+      },
+      "race": "妖怪",
+      "file": null,
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/111576609_p0.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)"
+    },
+    {
+      "id": "yomotsu-hisami",
+      "name_en": "Yomotsu Hisami",
+      "name_cn": "豫母都日狭美",
+      "name_ja": "豫母都日狭美",
+      "debut": {
+        "entry": "UDoALG",
+        "th": "TH19",
+        "title_cn": "东方兽王园"
+      },
+      "race": "妖怪",
+      "file": null,
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/111798695_p0.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)"
+    },
+    {
+      "id": "nippaku-zanmu",
+      "name_en": "Nippaku Zanmu",
+      "name_cn": "日白残无",
+      "name_ja": "日白残無",
+      "debut": {
+        "entry": "UDoALG",
+        "th": "TH19",
+        "title_cn": "东方兽王园"
+      },
+      "race": "妖怪",
+      "file": null,
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/111935114_p0.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)"
+    },
+    {
+      "id": "chirizuka-ubame",
+      "name_en": "Chirizuka Ubame",
+      "name_cn": "尘冢姥芽",
+      "name_ja": "塵塚姥芽",
+      "debut": {
+        "entry": "FW",
+        "th": "TH20",
+        "title_cn": "东方锦上京"
+      },
+      "race": "妖怪",
+      "file": "raw/ubame.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ubame.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 30498,
+      "format": "png",
+      "sha256": "ec65c7fa456e7db1"
+    },
+    {
+      "id": "houjuu-chimi",
+      "name_en": "Houjuu Chimi",
+      "name_cn": "封兽魑魅",
+      "name_ja": "封獣魑魅",
+      "debut": {
+        "entry": "FW",
+        "th": "TH20",
+        "title_cn": "东方锦上京"
+      },
+      "race": "妖怪",
+      "file": "raw/chimi.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/chimi.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 32944,
+      "format": "png",
+      "sha256": "7246de2adf4d3904"
+    },
+    {
+      "id": "michigami-nareko",
+      "name_en": "Michigami Nareko",
+      "name_cn": "道神驯子",
+      "name_ja": "道神馴子",
+      "debut": {
+        "entry": "FW",
+        "th": "TH20",
+        "title_cn": "东方锦上京"
+      },
+      "race": "神明",
+      "file": "raw/nareko.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/nareko.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34442,
+      "format": "png",
+      "sha256": "544e2e3111448834"
+    },
+    {
+      "id": "asama-yuiman",
+      "name_en": "Asama Yuiman",
+      "name_cn": "维缦·浅间",
+      "name_ja": "維縵・浅間",
+      "debut": {
+        "entry": "FW",
+        "th": "TH20",
+        "title_cn": "东方锦上京"
+      },
+      "race": "神明",
+      "file": "raw/yuiman.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/yuiman.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31649,
+      "format": "png",
+      "sha256": "bbf6803c1170649c"
+    },
+    {
+      "id": "iwanaga-ariya",
+      "name_en": "Iwanaga Ariya",
+      "name_cn": "磐永阿梨夜",
+      "name_ja": "磐永阿梨夜",
+      "debut": {
+        "entry": "FW",
+        "th": "TH20",
+        "title_cn": "东方锦上京"
+      },
+      "race": "神明",
+      "file": "raw/ariya.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ariya.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36770,
+      "format": "png",
+      "sha256": "ef92c8dc7f5eeca4"
+    },
+    {
+      "id": "watari-nina",
+      "name_en": "Watari Nina",
+      "name_cn": "渡里贝子",
+      "name_ja": "渡里ベ子",
+      "debut": {
+        "entry": "FW",
+        "th": "TH20",
+        "title_cn": "东方锦上京"
+      },
+      "race": "妖怪",
+      "file": "raw/nina.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/nina.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 30403,
+      "format": "png",
+      "sha256": "01c9856c9c30939e"
+    },
+    {
+      "id": "hieda-no-akyuu",
+      "name_en": "Hieda no Akyuu",
+      "name_cn": "稗田阿求",
+      "name_ja": "稗田阿求",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "人类",
+      "file": "raw/ogONuLZ.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ogONuLZ.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38561,
+      "format": "png",
+      "sha256": "6491fc86d5a1cadf"
+    },
+    {
+      "id": "tokiko",
+      "name_en": "Tokiko",
+      "name_cn": "朱鹭子",
+      "name_ja": "ときこ",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "妖怪",
+      "file": "raw/Y4maOc8.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Y4maOc8.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38226,
+      "format": "png",
+      "sha256": "58b5a1f026ea94bb"
+    },
+    {
+      "id": "reisen-manga",
+      "name_en": "Reisen (Manga)",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": null,
+      "file": "raw/cWjCo2j.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/cWjCo2j.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 27944,
+      "format": "png",
+      "sha256": "bcabdecc9abb879c"
+    },
+    {
+      "id": "watatsuki-no-toyohime",
+      "name_en": "Watatsuki no Toyohime",
+      "name_cn": "绵月丰姬",
+      "name_ja": "綿月豊姫",
+      "debut": {
+        "entry": "FW",
+        "th": "TH20",
+        "title_cn": "东方锦上京"
+      },
+      "race": "月人",
+      "file": "raw/uEBxsEX.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/uEBxsEX.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35778,
+      "format": "png",
+      "sha256": "13abd69f5f1b38f0"
+    },
+    {
+      "id": "watatsuki-no-yorihime",
+      "name_en": "Watatsuki no Yorihime",
+      "name_cn": "绵月依姬",
+      "name_ja": "綿月依姫",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "月人",
+      "file": "raw/Txu2P7S.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Txu2P7S.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35647,
+      "format": "png",
+      "sha256": "246cb2305ec8d9ef"
+    },
+    {
+      "id": "maribel-hearn",
+      "name_en": "Maribel Hearn",
+      "name_cn": "玛艾露贝莉·赫恩",
+      "name_ja": "マエリベリー・ハーン",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "人类",
+      "file": "raw/XUI9vPo.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/XUI9vPo.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36436,
+      "format": "png",
+      "sha256": "769572a2097e7429"
+    },
+    {
+      "id": "usami-renko",
+      "name_en": "Usami Renko",
+      "name_cn": "宇佐见莲子",
+      "name_ja": "宇佐見蓮子",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "人类",
+      "file": "raw/1P5EXRt.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/1P5EXRt.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34554,
+      "format": "png",
+      "sha256": "639b368c54907b02"
+    },
+    {
+      "id": "ibaraki-kasen",
+      "name_en": "Ibaraki Kasen",
+      "name_cn": "茨木华扇",
+      "name_ja": "茨木華扇",
+      "debut": {
+        "entry": "ULiL",
+        "th": "TH14.5",
+        "title_cn": "东方深秘录"
+      },
+      "race": "仙人",
+      "file": "raw/dQHnPPe.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/dQHnPPe.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43469,
+      "format": "png",
+      "sha256": "0b397d7d26e76e74"
+    },
+    {
+      "id": "motoori-kosuzu",
+      "name_en": "Motoori Kosuzu",
+      "name_cn": "本居小铃",
+      "name_ja": "本居小鈴",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "人类",
+      "file": "raw/jEsJJo8.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/jEsJJo8.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43757,
+      "format": "png",
+      "sha256": "fd05a6f7eea51892"
+    },
+    {
+      "id": "okunoda-miyoi",
+      "name_en": "Okunoda Miyoi",
+      "name_cn": "奥野田美宵",
+      "name_ja": "奥野田美宵",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "妖怪",
+      "file": "raw/a5V63gx.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/a5V63gx.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 32882,
+      "format": "png",
+      "sha256": "c3858143bacd52e7"
+    },
+    {
+      "id": "miyadeguchi-mizuchi",
+      "name_en": "Miyadeguchi Mizuchi",
+      "name_cn": "宫出口瑞灵",
+      "name_ja": "宮出口瑞霊",
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": "亡灵",
+      "file": null,
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/mizuchi.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)"
+    },
+    {
+      "id": "hakurei-reimu-pc98",
+      "name_en": "Hakurei Reimu (PC-98)",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/IZsGAMS.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/IZsGAMS.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37757,
+      "format": "png",
+      "sha256": "ba697f51351a3b8e"
+    },
+    {
+      "id": "shingyoku-female",
+      "name_en": "Shingyoku (Female)",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/KuPiR2k.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/KuPiR2k.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36370,
+      "format": "png",
+      "sha256": "00dab9e2bf155b02"
+    },
+    {
+      "id": "mima",
+      "name_en": "Mima",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/odH03t2.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/odH03t2.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 47894,
+      "format": "png",
+      "sha256": "d5380415dc815a99"
+    },
+    {
+      "id": "elis",
+      "name_en": "Elis",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/ytnL1xd.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ytnL1xd.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42548,
+      "format": "png",
+      "sha256": "149c21de1da94801"
+    },
+    {
+      "id": "kikuri",
+      "name_en": "Kikuri",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/fX2Kqik.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/fX2Kqik.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35774,
+      "format": "png",
+      "sha256": "43a26165950e8ad6"
+    },
+    {
+      "id": "sariel",
+      "name_en": "Sariel",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/Wyc7YFw.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/Wyc7YFw.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43039,
+      "format": "png",
+      "sha256": "13064d4f7f448bfa"
+    },
+    {
+      "id": "konngara",
+      "name_en": "Konngara",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/dg9jLHv.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/dg9jLHv.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 45810,
+      "format": "png",
+      "sha256": "31f50d7d89d6419a"
+    },
+    {
+      "id": "rika",
+      "name_en": "Rika",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "SoEW",
+        "th": "TH02",
+        "title_cn": "东方封魔录"
+      },
+      "race": null,
+      "file": "raw/02Xb4pU.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/02Xb4pU.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35166,
+      "format": "png",
+      "sha256": "63ba007778170677"
+    },
+    {
+      "id": "meira",
+      "name_en": "Meira",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "SoEW",
+        "th": "TH02",
+        "title_cn": "东方封魔录"
+      },
+      "race": null,
+      "file": "raw/p529JgT.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/p529JgT.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34766,
+      "format": "png",
+      "sha256": "d8e98accc1abbe16"
+    },
+    {
+      "id": "kirisame-marisa-pc98",
+      "name_en": "Kirisame Marisa (PC-98)",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "SoEW",
+        "th": "TH02",
+        "title_cn": "东方封魔录"
+      },
+      "race": null,
+      "file": "raw/wxE7cBm.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/wxE7cBm.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 44289,
+      "format": "png",
+      "sha256": "dfe1b59d93dd565b"
+    },
+    {
+      "id": "ellen",
+      "name_en": "Ellen",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "PoDD",
+        "th": "TH03",
+        "title_cn": "东方梦时空"
+      },
+      "race": null,
+      "file": "raw/3iNNL0c.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/3iNNL0c.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41082,
+      "format": "png",
+      "sha256": "4bfa53380488fa72"
+    },
+    {
+      "id": "kana-anaberal",
+      "name_en": "Kana Anaberal",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "PoDD",
+        "th": "TH03",
+        "title_cn": "东方梦时空"
+      },
+      "race": null,
+      "file": "raw/rBvKMk5.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/rBvKMk5.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42383,
+      "format": "png",
+      "sha256": "2ca5a026fde7fa4f"
+    },
+    {
+      "id": "asakura-rikako",
+      "name_en": "Asakura Rikako",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "PoDD",
+        "th": "TH03",
+        "title_cn": "东方梦时空"
+      },
+      "race": null,
+      "file": "raw/VIf5gUK.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/VIf5gUK.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35698,
+      "format": "png",
+      "sha256": "e83b0293310d878d"
+    },
+    {
+      "id": "kitashirakawa-chiyuri",
+      "name_en": "Kitashirakawa Chiyuri",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "PoDD",
+        "th": "TH03",
+        "title_cn": "东方梦时空"
+      },
+      "race": null,
+      "file": "raw/tZFBycy.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/tZFBycy.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37616,
+      "format": "png",
+      "sha256": "2e65cf687bbf2b9f"
+    },
+    {
+      "id": "okazaki-yumemi",
+      "name_en": "Okazaki Yumemi",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "PoDD",
+        "th": "TH03",
+        "title_cn": "东方梦时空"
+      },
+      "race": null,
+      "file": "raw/c9rnG3n.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/c9rnG3n.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42462,
+      "format": "png",
+      "sha256": "78102cfe944092de"
+    },
+    {
+      "id": "ruukoto",
+      "name_en": "Ruukoto",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "PoDD",
+        "th": "TH03",
+        "title_cn": "东方梦时空"
+      },
+      "race": null,
+      "file": "raw/dko67SJ.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/dko67SJ.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34520,
+      "format": "png",
+      "sha256": "0234dfdef27b6aa1"
+    },
+    {
+      "id": "orange",
+      "name_en": "Orange",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "LLS",
+        "th": "TH04",
+        "title_cn": "东方幻想乡"
+      },
+      "race": null,
+      "file": "raw/m8wXE5U.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/m8wXE5U.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 42656,
+      "format": "png",
+      "sha256": "118176363c117ef4"
+    },
+    {
+      "id": "kurumi",
+      "name_en": "Kurumi",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "LLS",
+        "th": "TH04",
+        "title_cn": "东方幻想乡"
+      },
+      "race": null,
+      "file": "raw/0rvq1ph.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/0rvq1ph.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35648,
+      "format": "png",
+      "sha256": "9f2f61c89f76434e"
+    },
+    {
+      "id": "elly",
+      "name_en": "Elly",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "LLS",
+        "th": "TH04",
+        "title_cn": "东方幻想乡"
+      },
+      "race": null,
+      "file": "raw/iIPftHn.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/iIPftHn.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 39757,
+      "format": "png",
+      "sha256": "3f0a973c58d3c284"
+    },
+    {
+      "id": "yuuka-pc98",
+      "name_en": "Yuuka (PC-98)",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "LLS",
+        "th": "TH04",
+        "title_cn": "东方幻想乡"
+      },
+      "race": null,
+      "file": "raw/ivUSwxp.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ivUSwxp.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 41091,
+      "format": "png",
+      "sha256": "5b234283ce6c3785"
+    },
+    {
+      "id": "mugetsu",
+      "name_en": "Mugetsu",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "LLS",
+        "th": "TH04",
+        "title_cn": "东方幻想乡"
+      },
+      "race": null,
+      "file": "raw/bYA9E16.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/bYA9E16.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 35974,
+      "format": "png",
+      "sha256": "5b4684f1c9a9e9ea"
+    },
+    {
+      "id": "gengetsu",
+      "name_en": "Gengetsu",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "LLS",
+        "th": "TH04",
+        "title_cn": "东方幻想乡"
+      },
+      "race": null,
+      "file": "raw/TIOTtV9.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/TIOTtV9.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 43163,
+      "format": "png",
+      "sha256": "8680a951d9efeb3a"
+    },
+    {
+      "id": "sara",
+      "name_en": "Sara",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "MS",
+        "th": "TH05",
+        "title_cn": "东方怪绮谈"
+      },
+      "race": null,
+      "file": "raw/2QUbCrU.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/2QUbCrU.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36565,
+      "format": "png",
+      "sha256": "12cdfaf85ffd3e96"
+    },
+    {
+      "id": "louise",
+      "name_en": "Louise",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "MS",
+        "th": "TH05",
+        "title_cn": "东方怪绮谈"
+      },
+      "race": null,
+      "file": "raw/nDM5aB6.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/nDM5aB6.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31604,
+      "format": "png",
+      "sha256": "3d73333e8802fa5a"
+    },
+    {
+      "id": "alice-pc98",
+      "name_en": "Alice (PC-98)",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "MS",
+        "th": "TH05",
+        "title_cn": "东方怪绮谈"
+      },
+      "race": null,
+      "file": "raw/KaBuRTW.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/KaBuRTW.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31692,
+      "format": "png",
+      "sha256": "034f491a675e053b"
+    },
+    {
+      "id": "yuki",
+      "name_en": "Yuki",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "MS",
+        "th": "TH05",
+        "title_cn": "东方怪绮谈"
+      },
+      "race": null,
+      "file": "raw/FfcmDgp.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/FfcmDgp.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37275,
+      "format": "png",
+      "sha256": "cbc0c5f098f2e07d"
+    },
+    {
+      "id": "mai",
+      "name_en": "Mai",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "MS",
+        "th": "TH05",
+        "title_cn": "东方怪绮谈"
+      },
+      "race": null,
+      "file": "raw/r6w7TX1.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/r6w7TX1.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 37590,
+      "format": "png",
+      "sha256": "768cd410c11faf2f"
+    },
+    {
+      "id": "shinki",
+      "name_en": "Shinki",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "MS",
+        "th": "TH05",
+        "title_cn": "东方怪绮谈"
+      },
+      "race": null,
+      "file": "raw/gPE95S7.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/gPE95S7.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 45029,
+      "format": "png",
+      "sha256": "6a86b492c24590dd"
+    },
+    {
+      "id": "mimi-chan",
+      "name_en": "Mimi-chan",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "PoDD",
+        "th": "TH03",
+        "title_cn": "东方梦时空"
+      },
+      "race": null,
+      "file": "raw/zBl2zlv.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/zBl2zlv.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 11743,
+      "format": "png",
+      "sha256": "3522b2cb78b1877d"
+    },
+    {
+      "id": "unzan",
+      "name_en": "Unzan",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "UFO",
+        "th": "TH12",
+        "title_cn": "东方星莲船"
+      },
+      "race": null,
+      "file": "raw/r5eWREh.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/r5eWREh.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 38660,
+      "format": "png",
+      "sha256": "ba0d7d8bce5a75d3"
+    },
+    {
+      "id": "genji",
+      "name_en": "Genji",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "SoEW",
+        "th": "TH02",
+        "title_cn": "东方封魔录"
+      },
+      "race": null,
+      "file": "raw/LoUqOuH.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/LoUqOuH.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 25091,
+      "format": "png",
+      "sha256": "f2c626569ccb3790"
+    },
+    {
+      "id": "shingyoku-male",
+      "name_en": "Shingyoku (Male)",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/a5uwlgN.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/a5uwlgN.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 31287,
+      "format": "png",
+      "sha256": "3a07ef4b2a4b63be"
+    },
+    {
+      "id": "yuugenmagan",
+      "name_en": "YuugenMagan",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HRtP",
+        "th": "TH01",
+        "title_cn": "东方灵异传"
+      },
+      "race": null,
+      "file": "raw/IOW8GdU.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/IOW8GdU.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 24408,
+      "format": "png",
+      "sha256": "caaff2c9832948ee"
+    },
+    {
+      "id": "evil-eye-sigma",
+      "name_en": "Evil Eye Sigma",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "SoEW",
+        "th": "TH02",
+        "title_cn": "东方封魔录"
+      },
+      "race": null,
+      "file": "raw/rAFUMwE.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/rAFUMwE.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36821,
+      "format": "png",
+      "sha256": "c1e0330d78bd17a7"
+    },
+    {
+      "id": "great-catfish",
+      "name_en": "Great Catfish",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "soku",
+        "th": "TH12.3",
+        "title_cn": "东方非想天则"
+      },
+      "race": null,
+      "file": "raw/BgRi9Oh.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/BgRi9Oh.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 27233,
+      "format": "png",
+      "sha256": "7d6fe96c57a9eb25"
+    },
+    {
+      "id": "morichika-rinnosuke",
+      "name_en": "Morichika Rinnosuke",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "HM",
+        "th": "TH13.5",
+        "title_cn": "东方心绮楼"
+      },
+      "race": null,
+      "file": "raw/ITUhsGj.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/ITUhsGj.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 36104,
+      "format": "png",
+      "sha256": "a4996465a7980332"
+    },
+    {
+      "id": "fortune-teller",
+      "name_en": "Fortune Teller",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "book",
+        "th": "",
+        "title_cn": "书籍/音乐CD"
+      },
+      "race": null,
+      "file": "raw/BYot23O.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/BYot23O.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 30508,
+      "format": "png",
+      "sha256": "0404bc0ec31d3515"
+    },
+    {
+      "id": "hisoutensoku",
+      "name_en": "Hisoutensoku",
+      "name_cn": null,
+      "name_ja": null,
+      "debut": {
+        "entry": "soku",
+        "th": "TH12.3",
+        "title_cn": "东方非想天则"
+      },
+      "race": null,
+      "file": "raw/P4JZ2it.png",
+      "source_page": "https://github.com/execfera/charasort",
+      "source_url": "https://raw.githubusercontent.com/execfera/charasort/master/src/assets/chars/P4JZ2it.png",
+      "license": "Touhou Project (ZUN / 上海アリス幻樂団) character; portrait asset from execfera/charasort (see LICENSE.md)",
+      "bytes": 34546,
+      "format": "png",
+      "sha256": "b773c23149872a99"
+    }
+  ]
+}

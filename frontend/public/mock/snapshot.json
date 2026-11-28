@@ -1,0 +1,487 @@
+{
+ "tick": 1187,
+ "sim_time": "08:12:01",
+ "speed": 1,
+ "paused": false,
+ "workers": [
+  {
+   "id": "W01",
+   "name": "星熊勇仪",
+   "role": "lead",
+   "job": "班组长",
+   "pos": [
+    13.6,
+    6.2
+   ],
+   "facing": 110,
+   "intent": "work",
+   "exec": "walking",
+   "station": null,
+   "bubble": "ST03 缺料，盯一下",
+   "avatar": "093_00.png",
+   "tags": [],
+   "fov": {
+    "dir": 110,
+    "range": 7,
+    "cone": 32
+   }
+  },
+  {
+   "id": "W02",
+   "name": "四季映姬·夜摩仙那度",
+   "role": "safety",
+   "job": "安全员",
+   "pos": [
+    28.4,
+    7.4
+   ],
+   "facing": 250,
+   "intent": "work",
+   "exec": "walking",
+   "station": null,
+   "bubble": "吸烟室那边有人",
+   "avatar": "075_00.png",
+   "tags": [],
+   "fov": {
+    "dir": 250,
+    "range": 6,
+    "cone": 28
+   }
+  },
+  {
+   "id": "W03",
+   "name": "河城荷取",
+   "role": "worker",
+   "job": "工艺/设备工程师",
+   "pos": [
+    35.6,
+    6.0
+   ],
+   "facing": 270,
+   "intent": "work",
+   "exec": "busy",
+   "station": "ST05",
+   "bubble": null,
+   "avatar": "083_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W04",
+   "name": "堀川雷鼓",
+   "role": "worker",
+   "job": "自动化改造",
+   "pos": [
+    33.4,
+    12.4
+   ],
+   "facing": 180,
+   "intent": "work",
+   "exec": "busy",
+   "station": "ST06",
+   "bubble": null,
+   "avatar": "123_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W05",
+   "name": "灵乌路空",
+   "role": "worker",
+   "job": "主板入壳",
+   "pos": [
+    24.2,
+    6.4
+   ],
+   "facing": 0,
+   "intent": "work",
+   "exec": "busy",
+   "station": "ST04",
+   "bubble": null,
+   "avatar": "096_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W06",
+   "name": "火焰猫燐",
+   "role": "worker",
+   "job": "搬运/线边配送",
+   "pos": [
+    20.6,
+    8.6
+   ],
+   "facing": 40,
+   "intent": "work",
+   "exec": "walking",
+   "station": null,
+   "bubble": "送料",
+   "avatar": "095_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W07",
+   "name": "十六夜咲夜",
+   "role": "worker",
+   "job": "FQC 质检",
+   "pos": [
+    14.0,
+    13.4
+   ],
+   "facing": 90,
+   "intent": "work",
+   "exec": "busy",
+   "station": "ST09",
+   "bubble": null,
+   "avatar": "043_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W08",
+   "name": "森近霖之助",
+   "role": "worker",
+   "job": "来料仓",
+   "pos": [
+    5.2,
+    5.2
+   ],
+   "facing": 0,
+   "intent": "work",
+   "exec": "waiting",
+   "station": "ST01",
+   "bubble": null,
+   "avatar": "058_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W09",
+   "name": "东风谷早苗",
+   "role": "mediator",
+   "job": "和事佬/普工",
+   "pos": [
+    17.2,
+    5.4
+   ],
+   "facing": 200,
+   "intent": "work",
+   "exec": "waiting",
+   "station": "ST03",
+   "bubble": "我来帮你搬",
+   "avatar": "085_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W10",
+   "name": "因幡帝",
+   "role": "worker",
+   "job": "装配（摸鱼头子）",
+   "pos": [
+    34.4,
+    21.0
+   ],
+   "facing": 10,
+   "intent": "smoke",
+   "exec": "waiting",
+   "station": null,
+   "bubble": "就抽五分钟…",
+   "avatar": "063_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W11",
+   "name": "水桥帕露西",
+   "role": "worker",
+   "job": "装配（挑事）",
+   "pos": [
+    27.4,
+    19.4
+   ],
+   "facing": 300,
+   "intent": "slack",
+   "exec": "waiting",
+   "station": null,
+   "bubble": "凭什么让我干",
+   "avatar": "092_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W12",
+   "name": "娜兹玲",
+   "role": "worker",
+   "job": "盘点/找料",
+   "pos": [
+    9.4,
+    9.0
+   ],
+   "facing": 200,
+   "intent": "work",
+   "exec": "walking",
+   "station": null,
+   "bubble": null,
+   "avatar": "098_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W13",
+   "name": "上白泽慧音",
+   "role": "mentor",
+   "job": "带教师傅①",
+   "pos": [
+    19.2,
+    11.4
+   ],
+   "facing": 160,
+   "intent": "work",
+   "exec": "busy",
+   "station": "ST08",
+   "bubble": null,
+   "avatar": "062_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W14",
+   "name": "魂魄妖梦",
+   "role": "mentor",
+   "job": "带教师傅②",
+   "pos": [
+    8.4,
+    12.6
+   ],
+   "facing": 0,
+   "intent": "work",
+   "exec": "busy",
+   "station": "ST10",
+   "bubble": null,
+   "avatar": "052_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W15",
+   "name": "琪露诺",
+   "role": "intern",
+   "job": "实习生①",
+   "pos": [
+    22.0,
+    13.2
+   ],
+   "facing": 250,
+   "intent": "work",
+   "exec": "walking",
+   "station": "ST08",
+   "bubble": "师傅在哪",
+   "avatar": "039_00.png",
+   "tags": [],
+   "fov": null
+  },
+  {
+   "id": "W16",
+   "name": "大妖精",
+   "role": "intern",
+   "job": "实习生②",
+   "pos": [
+    25.6,
+    12.8
+   ],
+   "facing": 180,
+   "intent": "work",
+   "exec": "busy",
+   "station": "ST07",
+   "bubble": null,
+   "avatar": "038_00.png",
+   "tags": [],
+   "fov": null
+  }
+ ],
+ "stations": [
+  {
+   "id": "ST01",
+   "name": "来料仓",
+   "auto": false,
+   "state": "RUNNING",
+   "in": 3,
+   "out": 1,
+   "in_cap": 99,
+   "out_cap": 24,
+   "progress": 0.65,
+   "operator": null
+  },
+  {
+   "id": "ST02",
+   "name": "外壳注塑",
+   "auto": true,
+   "state": "RUNNING",
+   "in": 3,
+   "out": 2,
+   "in_cap": 8,
+   "out_cap": 8,
+   "progress": 0.25,
+   "operator": null
+  },
+  {
+   "id": "ST03",
+   "name": "去毛刺/试装",
+   "auto": false,
+   "state": "STARVED",
+   "in": 0,
+   "out": 4,
+   "in_cap": 6,
+   "out_cap": 6,
+   "progress": 0.55,
+   "operator": null
+  },
+  {
+   "id": "ST04",
+   "name": "主板入壳+天线",
+   "auto": false,
+   "state": "RUNNING",
+   "in": 3,
+   "out": 2,
+   "in_cap": 6,
+   "out_cap": 6,
+   "progress": 0.65,
+   "operator": null
+  },
+  {
+   "id": "ST05",
+   "name": "刷 OpenWRT",
+   "auto": true,
+   "state": "RUNNING",
+   "in": 2,
+   "out": 1,
+   "in_cap": 6,
+   "out_cap": 6,
+   "progress": 0.15,
+   "operator": null
+  },
+  {
+   "id": "ST06",
+   "name": "功能测试",
+   "auto": false,
+   "state": "UNATTENDED",
+   "in": 1,
+   "out": 1,
+   "in_cap": 6,
+   "out_cap": 6,
+   "progress": 0.55,
+   "operator": null
+  },
+  {
+   "id": "ST07",
+   "name": "装电源/配件",
+   "auto": false,
+   "state": "BLOCKED",
+   "in": 6,
+   "out": 6,
+   "in_cap": 6,
+   "out_cap": 6,
+   "progress": 0.65,
+   "operator": null
+  },
+  {
+   "id": "ST08",
+   "name": "包装装箱",
+   "auto": false,
+   "state": "RUNNING",
+   "in": 2,
+   "out": 2,
+   "in_cap": 6,
+   "out_cap": 6,
+   "progress": 0.65,
+   "operator": null
+  },
+  {
+   "id": "ST09",
+   "name": "成品仓/OQC",
+   "auto": false,
+   "state": "RUNNING",
+   "in": 4,
+   "out": 2,
+   "in_cap": 12,
+   "out_cap": 99,
+   "progress": 0.55,
+   "operator": null
+  },
+  {
+   "id": "ST10",
+   "name": "返修/报废",
+   "auto": false,
+   "state": "FAULT",
+   "in": 1,
+   "out": 0,
+   "in_cap": 4,
+   "out_cap": 4,
+   "progress": 0.75,
+   "operator": null
+  }
+ ],
+ "stats": {
+  "produced": 12,
+  "scrapped": 1,
+  "onsite": 16,
+  "slacking": 2,
+  "caught": 1,
+  "conflicts": 1,
+  "wip": 27
+ },
+ "feed": [
+  {
+   "t": "08:11:02",
+   "who": "W01",
+   "text": "W10 从吸烟室抓回来，记一次"
+  },
+  {
+   "t": "08:10:44",
+   "who": "W02",
+   "text": "ST10 返修台防护罩没扣，已叫停"
+  },
+  {
+   "t": "08:09:58",
+   "who": "W12",
+   "text": "ST03 缺 shell_ok，去 ST02 追料"
+  },
+  {
+   "t": "08:08:31",
+   "who": "W01",
+   "text": "W05 回 ST04 工位"
+  },
+  {
+   "t": "08:08:02",
+   "who": "W11",
+   "text": "与 W09 因分工争吵，和事佬已介入"
+  },
+  {
+   "t": "08:07:19",
+   "who": "W07",
+   "text": "ST09 抽检 2 台合格"
+  },
+  {
+   "t": "08:06:40",
+   "who": "W03",
+   "text": "ST02 模具温度偏高，调参中"
+  },
+  {
+   "t": "08:05:12",
+   "who": "W13",
+   "text": "带 W15 走一遍 ST08 包装流程"
+  },
+  {
+   "t": "08:04:03",
+   "who": "W02",
+   "text": "安全巡检：通道无占道"
+  },
+  {
+   "t": "08:02:55",
+   "who": "W01",
+   "text": "早会结束，各回工位"
+  }
+ ]
+}

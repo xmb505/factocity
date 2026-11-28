@@ -1,0 +1,445 @@
+{
+ "meta": {
+  "name": "幻想乡河童智造株式会社",
+  "version": 1,
+  "avatar_root": "assets/thpdp/raw",
+  "note": "2026-11-27 按人类指定名册重排：24 名必选角色 + 4 名支撑岗（班组长/安全员/师傅/搬运）。avatar 为 thpdp manifest 的 id。铃仙=优昙华院同一人，名册里只保留一条。"
+ },
+ "people": [
+  {
+   "id": "W01",
+   "name": "星熊勇仪",
+   "role": "lead",
+   "job": "班组长",
+   "avatar": "093_00.png",
+   "traits": [
+    "力气大",
+    "镇场"
+   ],
+   "skills": [],
+   "smoker": false
+  },
+  {
+   "id": "W02",
+   "name": "四季映姬·夜摩仙那度",
+   "role": "safety",
+   "job": "安全员",
+   "avatar": "075_00.png",
+   "traits": [
+    "公正",
+    "爱说教"
+   ],
+   "skills": [
+    "HSE"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W03",
+   "name": "八意永琳",
+   "role": "worker",
+   "job": "工艺院所长",
+   "avatar": "065_00.png",
+   "traits": [
+    "老练",
+    "看不上产线"
+   ],
+   "skills": [
+    "工艺",
+    "药理"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W04",
+   "name": "蕾米莉亚·斯卡蕾特",
+   "role": "boss",
+   "job": "厂长",
+   "avatar": "044_00.png",
+   "traits": [
+    "大小姐",
+    "气势"
+   ],
+   "skills": [
+    "管理"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W05",
+   "name": "河城荷取",
+   "role": "worker",
+   "job": "设备工程师",
+   "avatar": "083_00.png",
+   "traits": [
+    "工程师",
+    "守财"
+   ],
+   "skills": [
+    "设备",
+    "调试"
+   ],
+   "smoker": true
+  },
+  {
+   "id": "W06",
+   "name": "雾雨魔理沙",
+   "role": "worker",
+   "job": "自动化改造",
+   "avatar": "002_00.png",
+   "traits": [
+    "胆大",
+    "乱来"
+   ],
+   "skills": [
+    "设备"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W07",
+   "name": "十六夜咲夜",
+   "role": "worker",
+   "job": "FQC 质检主管",
+   "avatar": "043_00.png",
+   "traits": [
+    "完美主义"
+   ],
+   "skills": [
+    "质检"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W08",
+   "name": "帕秋莉·诺蕾姬",
+   "role": "worker",
+   "job": "配方/工艺",
+   "avatar": "042_00.png",
+   "traits": [
+    "书虫",
+    "体弱"
+   ],
+   "skills": [
+    "工艺"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W09",
+   "name": "魂魄妖梦",
+   "role": "worker",
+   "job": "巡检/点检",
+   "avatar": "052_00.png",
+   "traits": [
+    "一板一眼"
+   ],
+   "skills": [
+    "质检",
+    "巡检"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W10",
+   "name": "西行寺幽幽子",
+   "role": "worker",
+   "job": "后勤/食堂",
+   "avatar": "053_00.png",
+   "traits": [
+    "爱吃",
+    "飘"
+   ],
+   "skills": [
+    "后勤"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W11",
+   "name": "博丽灵梦",
+   "role": "mediator",
+   "job": "门卫/调停",
+   "avatar": "001_00.png",
+   "traits": [
+    "怕麻烦",
+    "能镇事"
+   ],
+   "skills": [
+    "安保",
+    "调停"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W12",
+   "name": "芙兰朵露·斯卡蕾特",
+   "role": "worker",
+   "job": "装配",
+   "avatar": "045_00.png",
+   "traits": [
+    "情绪不稳",
+    "破坏力"
+   ],
+   "skills": [
+    "装配"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W13",
+   "name": "比那名居天子",
+   "role": "worker",
+   "job": "装配",
+   "avatar": "089_00.png",
+   "traits": [
+    "力气大",
+    "惹事"
+   ],
+   "skills": [
+    "装配"
+   ],
+   "smoker": true
+  },
+  {
+   "id": "W14",
+   "name": "铃仙·优昙华院·因幡",
+   "role": "worker",
+   "job": "装配",
+   "avatar": "064_00.png",
+   "traits": [
+    "服从性好"
+   ],
+   "skills": [
+    "装配"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W15",
+   "name": "露米娅",
+   "role": "worker",
+   "job": "装配",
+   "avatar": "037_00.png",
+   "traits": [
+    "笨蛋",
+    "随大流"
+   ],
+   "skills": [
+    "装配"
+   ],
+   "smoker": true
+  },
+  {
+   "id": "W16",
+   "name": "红美铃",
+   "role": "worker",
+   "job": "门卫（爱睡觉）",
+   "avatar": "040_00.png",
+   "traits": [
+    "爱睡",
+    "老好人"
+   ],
+   "skills": [
+    "安保"
+   ],
+   "smoker": true
+  },
+  {
+   "id": "W17",
+   "name": "橙",
+   "role": "worker",
+   "job": "跑腿/搬运",
+   "avatar": "047_00.png",
+   "traits": [
+    "活泼"
+   ],
+   "skills": [
+    "搬运"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W18",
+   "name": "娜兹玲",
+   "role": "worker",
+   "job": "盘点/找料",
+   "avatar": "098_00.png",
+   "traits": [
+    "找东西"
+   ],
+   "skills": [
+    "仓管"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W19",
+   "name": "因幡帝",
+   "role": "worker",
+   "job": "装配（摸鱼头子）",
+   "avatar": "063_00.png",
+   "traits": [
+    "滑头",
+    "带人摸鱼"
+   ],
+   "skills": [
+    "装配"
+   ],
+   "smoker": true
+  },
+  {
+   "id": "W20",
+   "name": "射命丸文",
+   "role": "worker",
+   "job": "厂报/到处跑",
+   "avatar": "073_00.png",
+   "traits": [
+    "好打听",
+    "到处跑"
+   ],
+   "skills": [
+    "宣传"
+   ],
+   "smoker": true
+  },
+  {
+   "id": "W21",
+   "name": "蓬莱山辉夜",
+   "role": "worker",
+   "job": "办公室（NEET）",
+   "avatar": "066_00.png",
+   "traits": [
+    "NEET",
+    "摸鱼"
+   ],
+   "skills": [],
+   "smoker": false
+  },
+  {
+   "id": "W22",
+   "name": "藤原妹红",
+   "role": "worker",
+   "job": "返修/维修",
+   "avatar": "067_00.png",
+   "traits": [
+    "脾气冲",
+    "不死身"
+   ],
+   "skills": [
+    "维修"
+   ],
+   "smoker": true
+  },
+  {
+   "id": "W23",
+   "name": "古明地觉",
+   "role": "worker",
+   "job": "质检（读心）",
+   "avatar": "094_00.png",
+   "traits": [
+    "能读心",
+    "阴沉"
+   ],
+   "skills": [
+    "质检"
+   ],
+   "smoker": false
+  },
+  {
+   "id": "W24",
+   "name": "古明地恋",
+   "role": "worker",
+   "job": "闲逛（无意识）",
+   "avatar": "097_00.png",
+   "traits": [
+    "无意识",
+    "乱走"
+   ],
+   "skills": [],
+   "smoker": false
+  },
+  {
+   "id": "W25",
+   "name": "琪露诺",
+   "role": "intern",
+   "job": "实习生①",
+   "avatar": "039_00.png",
+   "traits": [
+    "笨蛋"
+   ],
+   "skills": [],
+   "smoker": false,
+   "mentor": "W27"
+  },
+  {
+   "id": "W26",
+   "name": "大妖精",
+   "role": "intern",
+   "job": "实习生②",
+   "avatar": "038_00.png",
+   "traits": [
+    "温厚"
+   ],
+   "skills": [],
+   "smoker": false,
+   "mentor": "W27"
+  },
+  {
+   "id": "W27",
+   "name": "上白泽慧音",
+   "role": "mentor",
+   "job": "带教师傅",
+   "avatar": "062_00.png",
+   "traits": [
+    "老师"
+   ],
+   "skills": [
+    "装配",
+    "带教"
+   ],
+   "smoker": false,
+   "apprentice": [
+    "W25",
+    "W26"
+   ]
+  },
+  {
+   "id": "W28",
+   "name": "火焰猫燐",
+   "role": "worker",
+   "job": "搬运/线边配送",
+   "avatar": "095_00.png",
+   "traits": [
+    "机灵"
+   ],
+   "skills": [
+    "搬运"
+   ],
+   "smoker": true
+  }
+ ],
+ "conflicts_hint": [
+  {
+   "pair": [
+    "W22",
+    "W21"
+   ],
+   "why": "妹红与辉夜是宿敌，天然吵架源"
+  },
+  {
+   "pair": [
+    "W23",
+    "W19"
+   ],
+   "why": "觉能读心，专抓帝带人摸鱼"
+  },
+  {
+   "pair": [
+    "W07",
+    "W12"
+   ],
+   "why": "咲夜完美主义 vs 芙兰朵露情绪不稳，返工争执"
+  }
+ ]
+}

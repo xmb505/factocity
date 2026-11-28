@@ -1,0 +1,25 @@
+# Node / Frontend
+node_modules/
+dist/
+.vite/
+*.local
+
+# Gradle / Kotlin / Simulator
+.gradle/
+.kotlin/
+build/
+simulator/runs/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
