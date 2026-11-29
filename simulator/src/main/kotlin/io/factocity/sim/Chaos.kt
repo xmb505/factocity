@@ -53,6 +53,13 @@ object Chaos {
      */
     // 已按用户拍板把 ×0.4 烘焙进 config/cast.json，代码不再缩放
     const val SKIP_SCAN_TRIP_SCALE = 1.0
+    /**
+     * 漏扫后的自动补扫延迟 60~120 模拟秒（用户拍板）：
+     * 先让下游真的扣一次料、后端报 1 条 DISHONESTY，再补扫把账回正；
+     * 同一件不得重复报（补扫一到位就解掉本站的短缺锁）。
+     */
+    const val RESCAN_DELAY_MIN = 60.0
+    const val RESCAN_DELAY_MAX = 120.0
 
     // ---- 规则 6：借卡代扫 ---------------------------------------------------
     /** 无证人代班时 60% 借旁人工牌（后端 HSE 借卡），40% 硬刷自己的卡（后端 HSE 无证） */
@@ -99,6 +106,33 @@ object Chaos {
     /** 同一个工站同类账实不符只核一次，避免刷屏 */
     const val SPOT_CHECK_COOLDOWN_SEC = 1800.0
 
+    // ---- WP-4：扫码枪离线 / 工程师上门 --------------------------------------
+    /**
+     * 设备故障（可修）：每班 1~3 次（SCANNER_FAULT_MAX_PER_SHIFT 封顶）。
+     * 按秒概率 ×dt 使用；量级 = 每上午（08:00~12:00 ≈ 4h）约 2~3 台，整班封顶 3 台。
+     * 纯离线（看板根本连不上）不再叠设备故障，直接走 network 口径。
+     */
+    const val SCANNER_FAULT_PER_SEC = 1.0 / 3000.0
+    /** 一班最多这么多台扫码枪故障（随机抽签，不可无限刷） */
+    const val SCANNER_FAULT_MAX_PER_SHIFT = 3
+    /** 故障瞬间看板已知，但驻站工人要等「按扳机」才发现：隐藏窗口 6~18 模拟秒 */
+    const val SCANNER_HIDDEN_MIN = 6.0
+    const val SCANNER_HIDDEN_MAX = 18.0
+    /** 网络离线时看板端先标 WAITING_LABEL，至少比 scanner_offline 晚这么多模拟秒 */
+    const val NETWORK_LABEL_DELAY = 20.0
+    /** W05 修枪耗时 5~8 模拟秒 */
+    const val REPAIR_SEC_MIN = 5.0
+    const val REPAIR_SEC_MAX = 8.0
+    /** 后端真挂了：W05 修不了，每 30 模拟秒探一次 /health，通了自动复工 */
+    const val NETWORK_PROBE_SEC = 30.0
+    /** 吃瓜围观：站旁边看 10~15 模拟秒，全厂最多 3 个闲人同时围观 */
+    const val CROWD_WATCH_MIN = 10.0
+    const val CROWD_WATCH_MAX = 15.0
+    const val CROWD_MAX = 3
+    /** 吃瓜概率（每秒，×dt）：摸鱼的人最积极，空等/断料的人次之 */
+    const val CROWD_SLACK_PER_SEC = 0.18
+    const val CROWD_IDLE_PER_SEC = 0.05
+
     // ---- ST10 返修（规则 7 的收尾）----------------------------------------
     /** 妹红每 60 模拟秒结一件（cfg.cycle_ticks=60 对齐） */
     const val QA_RESOLVE_SEC = 60.0
@@ -106,6 +140,22 @@ object Chaos {
     const val QA_REPAIR_PROB = 0.55
     /** 报废定责：60% 归 labor（扣款+申诉），40% skill（隐蔽缺陷不扣钱） */
     const val QA_LABOR_PROB = 0.6
+
+    // ---- 班长当面对账（DISHONESTY / PHANTOM 现场闭环）-----------------------
+    /** 同一个 (当事人, 物料) 10 模拟秒内只接一单（同一件事连环告警不去重就成排队刷屏） */
+    const val RECONCILE_DEBOUNCE_SEC = 10.0
+    /** 一单未完成时最多再排队 2 单，超出的直接丢（宁可漏，不许堆） */
+    const val RECONCILE_QUEUE_MAX = 2
+    /** 追上判定：两人距离 < 1.8 格（追击途中每 tick 按实时位置重算） */
+    const val RECONCILE_CATCH_DIST = 1.8
+    /** 面对面对账持续 4~6 模拟秒随机 */
+    const val RECONCILE_TALK_MIN = 4.0
+    const val RECONCILE_TALK_MAX = 6.0
+    /** 现场闭环（当事人补扫 / 班长点检）各 1~2 模拟秒，期间双方仍在原地 */
+    const val RECONCILE_CLOSE_MIN = 1.0
+    const val RECONCILE_CLOSE_MAX = 2.0
+    /** 追击超时（模拟秒）：找不到人就放弃，别让班长满厂转一整天 */
+    const val RECONCILE_CHASE_TIMEOUT_SEC = 180.0
 
     // ---- 小程序 -------------------------------------------------------------
 
@@ -212,4 +262,77 @@ class SkippedPart(
     /** 源站：补扫失败时 revive(mode=lost) 要回填 from_station */
     val from: String,
     val at: Double,
+    /** 允许自动补扫的最早时刻（at + 60~120 模拟秒）：先让后端记一次 DISHONESTY */
+    val readyAt: Double = at,
+)
+
+/**
+ * 班长 W01 的「当面找当事人对账」单（DISHONESTY / PHANTOM 的现场闭环）。
+ *
+ * 生命周期：chase（追人）→ talk（面对面 4~6 秒）→ close（补扫/点检 1~2 秒）→ 出 reconcile_done。
+ * 当事人由告警的 `worker_id` 定位；`serial_no` / `alert_code` 原样留档，闭环报告与事件都带上。
+ */
+class ReconcileTask(
+    val targetWorkerId: String,
+    val stationId: String,
+    val itemType: String,
+    val serialNo: String?,
+    val alertCode: String,
+    val createdAt: Double,
+) {
+    var started = false
+    /** chase / talk / close */
+    var phase = "chase"
+    var caughtAt = -1.0
+    var talkUntil = 0.0
+    var closeUntil = 0.0
+    /** 现场闭环走哪条路：rescan（当事人补扫）/ spot_check（当场点检 -1） */
+    var closedBy = ""
+    var closeSerial: String? = null
+    var closeFrom: String? = null
+    var leadLine = ""
+    var workerLine = ""
+}
+
+/**
+ * WP-4：一台扫码枪的报修单（W05 设备工程师上门）。
+ *
+ * 生命周期：queued（排队）→ enroute（走过去）→ repairing（拆枪 5~8s）→
+ *           done（/health 通，修好）｜ probe_wait（/health 不通，摊手离开，等后端恢复）。
+ * 同站同原因只开一单（scannerRepairPending 去重）。
+ */
+class RepairTask(
+    val stationId: String,
+    /** device（设备故障，可修）/ network（看板服务器真挂了） */
+    val kind: String,
+    /** shout（外向，闻声出发）/ private（社恐，小声来叫） */
+    val mode: String,
+    val reporterId: String,
+    val requestedAt: Double,
+) {
+    var phase = "queued"
+    var until = 0.0
+    var probeAt = 0.0
+}
+
+/**
+ * WP-4：社恐报修——自己走到 W05 旁边小声说，说完回工位等（不广播、不围观）。
+ * [walk] = false 时只悄悄发一条私聊事件（下游入库被拦，手里还抱着货，不离开原地）。
+ */
+class ShyAsk(
+    val workerId: String,
+    val stationId: String,
+    val kind: String,
+    val walk: Boolean,
+    val createdAt: Double,
+) {
+    var phase = "go"        // go / talk（说完）/ done
+    var until = 0.0
+}
+
+/** WP-4：吃瓜围观记录（走到故障工站旁看 10~15 秒）。 */
+class CrowdWatch(
+    val workerId: String,
+    val stationId: String,
+    val until: Double,
 )

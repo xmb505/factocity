@@ -9,14 +9,14 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicLong
 
 // ---------------------------------------------------------------------------
 // WP-2 · 物理工件与看板联机层
 //
 // 契约：docs/AI/联动契约_v1.md（v1 冻结）
 //   - 300ms 超时，失败不重试（非幂等写端点禁止自动重试），失败返回 null
-//   - 不给 --kanban-url 即离线模式：本地按 `ITEMTYPE_XXXXXXXX` 发号，与后端同格式
+//   - **不发本地号**：不给 --kanban-url 或缺席看板一律视为离线，scan/out 拿不到正式码就
+//     返回 null（调用方进 WAITING_LABEL、全厂堵在出货口），绝不产生 OFFLINE_ 序列号
 //   - 每次成功响应里的 alerts[] 转成 sim 事件（由 World 落 kanban_alert + 中文播报）
 // ---------------------------------------------------------------------------
 
@@ -46,23 +46,27 @@ class PhysicalPart(
     override fun toString(): String = "${serialNo ?: "(未打标)"}@$stationId"
 }
 
-/** 契约 §2：alerts[] 固定 5 键 */
+/**
+ * 契约 §2 / §18 v1.3：alerts[] 9 键。
+ * `itemType` / `workerId` 为结构化归因（物料码 / 当事人），无可靠归因时是 null ——
+ * 消费方只认这两个字段，禁止再从中文 [msg] 里抠物料名/人名。
+ */
 data class KanbanAlert(
     val level: String?,
     val code: String?,
     val serialNo: String?,
     val stationId: String?,
     val msg: String?,
+    val itemType: String? = null,
+    val workerId: String? = null,
 )
 
 /**
  * 看板后端客户端（JDK 21 内置 java.net.http，无额外依赖）。
  *
- * [baseUrl] 为 null/空白 → 离线模式：clock/scanIn 直接成功，scanOut 本地发号，不报错。
+ * [baseUrl] 为 null/空白 → 离线模式：任何写请求都失败（返回 null/false），
+ * 由 World 按「看板离线 = 全厂堵在出货口」处置；绝不本地发号。
  */
-private const val FAILURE_THRESHOLD = 5      // 连续 5 次写失败 → 熔断
-private const val PROBE_INTERVAL_SEC = 30L   // 熔断后每 30 模拟秒探活一次
-
 private val log = LoggerFactory.getLogger("Kanban")
 
 class KanbanClient(
@@ -70,14 +74,9 @@ class KanbanClient(
     private val onAlert: (KanbanAlert) -> Unit = {},
 ) {
     val offline: Boolean = baseUrl.isNullOrBlank()
-    private val base: String? = baseUrl?.trim()?.takeIf { it.isNotEmpty() }?.trimEnd('/')
-
-    // ---- 熔断（#11）：连续 5 次写失败 → 降级本地发号；每 30 模拟秒探活一次 /health 自动恢复
-    private var consecutiveFailures = 0
     @Volatile
-    var tripped: Boolean = false
-        private set
-    private var lastProbeSimSec: Long = Long.MIN_VALUE
+    private var rollbackFlag: Boolean = false
+    private val base: String? = baseUrl?.trim()?.takeIf { it.isNotEmpty() }?.trimEnd('/')
 
     private val http: HttpClient? = if (offline) null else HttpClient.newBuilder()
         .connectTimeout(Duration.ofMillis(TIMEOUT_MS))
@@ -86,9 +85,16 @@ class KanbanClient(
 
     // ------------------------------------------------------------------ 端点
 
+    /** 最近一次 clock 是否被后端以「时钟回拨」拒绝（400 INVALID_PARAM field=sim_unix）。
+     *  这类失败不是断网，调用方必须区分，否则会把全厂扫码枪误标成 network 离线并陷入
+     *  「探活成功→清离线→clock 仍失败→再标离线」的死循环。 */
+    @Volatile
+    var clockRollbackRejected: Boolean = false
+        private set
+
     /** POST /api/v1/clock（幂等，可重复发；失败只记 false，不降级 WAITING_LABEL） */
     fun clock(simUnix: Long, simDate: String, simTime: String, speed: Int, lineActive: Boolean): Boolean {
-        if (offline) return true
+        if (offline) return false
         val body = "{\"sim_unix\":$simUnix,\"sim_date\":\"${J.esc(simDate)}\"," +
             "\"sim_time\":\"${J.esc(simTime)}\",\"speed\":$speed,\"line_active\":$lineActive}"
         return post("/api/v1/clock", body) != null
@@ -105,45 +111,21 @@ class KanbanClient(
         defect: Boolean = false,
         defectCause: String? = null,
     ): String? {
-        if (offline) return nextLocalSerial(itemType)
-        if (tripped) {
-            maybeProbe(simSec)
-            if (tripped) return nextOfflineSerial(itemType)
-        }
+        if (offline) return null                       // 离线：不发本地号，拿不到正式码即堵线
         val body = "{\"station_id\":\"${J.esc(stationId)}\",\"worker_id\":\"${J.esc(workerId)}\"," +
             "\"nfc_id\":\"${J.esc(nfcId)}\",\"item_type\":\"${J.esc(itemType)}\"," +
             "\"sim_unix\":$simSec,\"is_phantom\":$isPhantom,\"defect\":$defect" +
             (if (defectCause != null) ",\"defect_cause\":\"${J.esc(defectCause)}\"" else "") + "}"
-        val node = post("/api/v1/scan/out", body)
-        if (node == null) {
-            bumpFailure(simSec)
-            return null
-        }
-        val sn = node["serial_no"]?.takeIf { !it.isNull }?.asText()
-        if (sn.isNullOrBlank()) {
-            bumpFailure(simSec)
-            return null
-        }
-        consecutiveFailures = 0
-        return sn
+        val node = post("/api/v1/scan/out", body) ?: return null
+        return node["serial_no"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
     }
 
     /** POST /api/v1/scan/in（非幂等！失败返回 false，调用方进 WAITING_LABEL） */
     fun scanIn(stationId: String, workerId: String, serialNo: String, simSec: Long): Boolean {
-        if (offline) return true
-        if (tripped) {
-            maybeProbe(simSec)
-            if (tripped) return true
-        }
+        if (offline) return false
         val body = "{\"station_id\":\"${J.esc(stationId)}\",\"worker_id\":\"${J.esc(workerId)}\"," +
             "\"serial_no\":\"${J.esc(serialNo)}\",\"sim_unix\":$simSec}"
-        val node = post("/api/v1/scan/in", body)
-        if (node == null) {
-            bumpFailure(simSec)
-            return false
-        }
-        consecutiveFailures = 0
-        return true
+        return post("/api/v1/scan/in", body) != null
     }
 
     /**
@@ -193,41 +175,12 @@ class KanbanClient(
     /** GET /api/v1/kanban/state（前端用；模拟器留口子做联调自检） */
     fun state(): JsonNode? = if (offline) null else get("/api/v1/kanban/state")
 
-    /** GET /api/v1/health */
+    /** GET /api/v1/health：离线/不可达一律 false（W05 修枪后靠它判断「修好没有」） */
     fun health(): Boolean {
-        if (offline) return true
+        if (offline) return false
         val node = get("/api/v1/health") ?: return false
         return node["ok"]?.asBoolean() == true
     }
-
-    /** 熔断后的本地发号：加 OFFLINE_ 前缀，一眼能看出没进看板 */
-    fun nextOfflineSerial(itemType: String): String =
-        "OFFLINE_" + nextLocalSerial(itemType)
-
-    private fun bumpFailure(simSec: Long) {
-        consecutiveFailures += 1
-        if (consecutiveFailures >= FAILURE_THRESHOLD && !tripped) {
-            tripped = true
-            lastProbeSimSec = simSec
-            log.warn("看板连续 {} 次写失败，熔断降级为本地发号（每 {} 模拟秒探活一次）",
-                consecutiveFailures, PROBE_INTERVAL_SEC)
-        }
-    }
-
-    /** 熔断期间每 30 模拟秒试一次 /health，通了就恢复在线 */
-    private fun maybeProbe(simSec: Long) {
-        if (simSec - lastProbeSimSec < PROBE_INTERVAL_SEC) return
-        lastProbeSimSec = simSec
-        if (health()) {
-            tripped = false
-            consecutiveFailures = 0
-            log.info("看板探活成功，恢复在线发号")
-        }
-    }
-
-    /** 离线发号：ITEMTYPE_8 位大写十六进制，全局自增，与后端 §3 同格式 */
-    fun nextLocalSerial(itemType: String): String =
-        String.format(Locale.ROOT, "%s_%08X", prefix(itemType), LOCAL_SEQ.incrementAndGet())
 
     // ------------------------------------------------------------------ HTTP
 
@@ -257,6 +210,11 @@ class KanbanClient(
             val node = if (raw.isNullOrBlank()) null else MAPPER.readTree(raw)
             val ok = resp.statusCode() in 200..299 && node?.get("ok")?.asBoolean() != false
             if (!ok) {
+                // 「时钟回拨」是配置/会话问题，不是断网：单独打标，供 World 区分处理
+                if (resp.statusCode() == 400 &&
+                    node?.get("error")?.get("code")?.asText() == "INVALID_PARAM" &&
+                    node?.get("error")?.get("field")?.asText() == "sim_unix"
+                ) rollbackFlag = true
                 null                       // 400/404/409/503/500 一律当失败：不重试，交给 WAITING_LABEL
             } else {
                 emitAlerts(node)
@@ -278,6 +236,9 @@ class KanbanClient(
                     serialNo = a["serial_no"]?.takeIf { !it.isNull }?.asText(),
                     stationId = a["station_id"]?.takeIf { !it.isNull }?.asText(),
                     msg = a["msg"]?.takeIf { !it.isNull }?.asText(),
+                    // v1.3 结构化归因（缺失 / null 都按 null 处理，绝不做字符串兜底）
+                    itemType = a["item_type"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() },
+                    workerId = a["worker_id"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() },
                 )
             )
         }
@@ -286,7 +247,6 @@ class KanbanClient(
     companion object {
         const val TIMEOUT_MS = 300L
         private val MAPPER = ObjectMapper()
-        private val LOCAL_SEQ = AtomicLong(0)
 
         /** 契约 §3：ITEMTYPE = item_type 全大写；非法字符替成下划线 */
         fun prefix(itemType: String): String =

@@ -1,597 +1,598 @@
 {
- "meta": {
-  "name": "河童一厂 · 单主线",
-  "version": 0,
-  "grid": {
-   "w": 40,
-   "h": 28,
-   "cell_m": 2.0
+  "meta": {
+    "name": "河童一厂 · 单主线",
+    "version": 0,
+    "grid": {
+      "w": 40,
+      "h": 28,
+      "cell_m": 2.0
+    },
+    "coord": "格子坐标，(0,0) 左上；工位坐标是矩形左上角 + 宽高",
+    "note": "数据驱动：改布局只改这个文件，不要改代码"
   },
-  "coord": "格子坐标，(0,0) 左上；工位坐标是矩形左上角 + 宽高",
-  "note": "数据驱动：改布局只改这个文件，不要改代码"
- },
- "calendar": {
-  "epoch_label": "幻想乡",
-  "note": "只做展示：sim_unix=0 → 纪元第1年1月1日 00:00；第 N 天 → 1年1月N+1日"
- },
- "shift": {
-  "start": "08:00",
-  "morning_end": "12:00",
-  "afternoon_start": "13:30",
-  "end": "17:30",
-  "cleanup_minutes": 30,
-  "smoking_window": {
-   "start": "16:00",
-   "end": "16:10",
-   "drift_minutes": 20
+  "calendar": {
+    "epoch_label": "幻想乡",
+    "note": "只做展示：sim_unix=0 → 纪元第1年1月1日 00:00；第 N 天 → 1年1月N+1日"
   },
-  "meeting_minutes": 10
- },
- "zones": [
-  {
-   "id": "Z_MEET",
-   "name": "早会区",
-   "rect": [
-    12,
-    18,
-    10,
-    3
-   ],
-   "walkable": true
+  "scan_reach_cell": 1.0,
+  "shift": {
+    "start": "08:00",
+    "morning_end": "12:00",
+    "afternoon_start": "13:30",
+    "end": "17:30",
+    "cleanup_minutes": 30,
+    "smoking_window": {
+      "start": "16:00",
+      "end": "16:10",
+      "drift_minutes": 20
+    },
+    "meeting_minutes": 10
   },
-  {
-   "id": "Z_TOILET",
-   "name": "厕所",
-   "rect": [
-    3,
-    18,
-    3,
-    3
-   ],
-   "walkable": true
-  },
-  {
-   "id": "Z_WATER",
-   "name": "饮水机",
-   "rect": [
-    24,
-    18,
-    1,
-    1
-   ],
-   "walkable": true
-  },
-  {
-   "id": "Z_SMOKE",
-   "name": "吸烟室",
-   "rect": [
-    31,
-    16,
-    5,
-    3
-   ]
-  },
-  {
-   "id": "Z_CANTEEN",
-   "name": "食堂",
-   "rect": [
-    4,
-    23,
-    10,
-    3
-   ]
-  },
-  {
-   "id": "Z_DORM",
-   "name": "宿舍",
-   "rect": [
-    18,
-    23,
-    12,
-    4
-   ]
-  },
-  {
-   "id": "Z_GATE",
-   "name": "门禁",
-   "rect": [
-    18,
-    21,
-    4,
-    1
-   ]
-  }
- ],
- "stations": [
-  {
-   "id": "ST01",
-   "name": "来料仓",
-   "kind": "warehouse",
-   "rect": [
-    2,
-    3,
-    6,
-    4
-   ],
-   "work_pos": [
-    8,
-    5
-   ],
-   "auto": false,
-   "cycle_ticks": 30,
-   "in_cap": 99,
-   "out_cap": 24,
-   "requires": [],
-   "produces": [
-    "pcb",
-    "shell_raw",
-    "adapter",
-    "box"
-   ],
-   "deactivate_on_in": false,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 3,
-   "batch_scan_max": 6
-  },
-  {
-   "id": "ST02",
-   "name": "外壳注塑",
-   "kind": "process",
-   "rect": [
-    10,
-    3,
-    4,
-    4
-   ],
-   "work_pos": [
-    14,
-    5
-   ],
-   "auto": true,
-   "cycle_ticks": 20,
-   "in_cap": 8,
-   "out_cap": 8,
-   "requires": [
-    "shell_raw"
-   ],
-   "produces": [
-    "shell"
-   ],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST03",
-   "name": "去毛刺/试装",
-   "kind": "process",
-   "rect": [
-    16,
-    3,
-    3,
-    4
-   ],
-   "work_pos": [
-    16,
-    5
-   ],
-   "auto": false,
-   "cycle_ticks": 30,
-   "in_cap": 6,
-   "out_cap": 6,
-   "requires": [
-    "shell"
-   ],
-   "produces": [
-    "shell_ok"
-   ],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST04",
-   "name": "主板入壳+天线",
-   "kind": "process",
-   "rect": [
-    22,
-    3,
-    6,
-    4
-   ],
-   "work_pos": [
-    22,
-    5
-   ],
-   "auto": false,
-   "cycle_ticks": 55,
-   "in_cap": 6,
-   "out_cap": 6,
-   "requires": [
-    "shell_ok",
-    "pcb"
-   ],
-   "produces": [
-    "router_bare"
-   ],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST05",
-   "name": "刷 OpenWRT",
-   "kind": "process",
-   "rect": [
-    31,
-    3,
-    4,
-    4
-   ],
-   "work_pos": [
-    35,
-    5
-   ],
-   "auto": true,
-   "cycle_ticks": 25,
-   "in_cap": 6,
-   "out_cap": 6,
-   "requires": [
-    "router_bare"
-   ],
-   "produces": [
-    "router_fw"
-   ],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST06",
-   "name": "功能测试",
-   "kind": "process",
-   "rect": [
-    31,
-    10,
-    4,
-    4
-   ],
-   "work_pos": [
-    35,
-    12
-   ],
-   "auto": false,
-   "cycle_ticks": 40,
-   "in_cap": 6,
-   "out_cap": 6,
-   "requires": [
-    "router_fw"
-   ],
-   "produces": [
-    "router_tested"
-   ],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST07",
-   "name": "装电源/配件",
-   "kind": "process",
-   "rect": [
-    25,
-    10,
-    4,
-    4
-   ],
-   "work_pos": [
-    25,
-    12
-   ],
-   "auto": false,
-   "cycle_ticks": 25,
-   "in_cap": 6,
-   "out_cap": 6,
-   "requires": [
-    "router_tested",
-    "adapter"
-   ],
-   "produces": [
-    "router_kit"
-   ],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST08",
-   "name": "包装装箱",
-   "kind": "process",
-   "rect": [
-    19,
-    10,
-    4,
-    4
-   ],
-   "work_pos": [
-    19,
-    12
-   ],
-   "auto": false,
-   "cycle_ticks": 30,
-   "in_cap": 6,
-   "out_cap": 6,
-   "requires": [
-    "router_kit",
-    "box"
-   ],
-   "produces": [
-    "router_packed"
-   ],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST09",
-   "name": "成品仓/OQC",
-   "kind": "finished",
-   "rect": [
-    12,
-    10,
-    4,
-    4
-   ],
-   "work_pos": [
-    12,
-    12
-   ],
-   "auto": false,
-   "cycle_ticks": 15,
-   "in_cap": 12,
-   "out_cap": 99,
-   "requires": [
-    "router_packed"
-   ],
-   "produces": [],
-   "deactivate_on_in": true,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 5
-  },
-  {
-   "id": "ST10",
-   "name": "返修/报废",
-   "kind": "scrap",
-   "rect": [
-    6,
-    10,
-    4,
-    4
-   ],
-   "work_pos": [
-    6,
-    12
-   ],
-   "auto": false,
-   "cycle_ticks": 60,
-   "in_cap": 4,
-   "out_cap": 4,
-   "requires": [],
-   "produces": [],
-   "deactivate_on_in": false,
-   "lost_timeout_sec": 300,
-   "batch_scan_min": 2,
-   "batch_scan_max": 4
-  }
- ],
- "extinguishers": [
-  {
-   "id": "FE01",
-   "name": "注塑区灭火器",
-   "pos": [
-    14,
-    7
-   ],
-   "owner_id": "W02"
-  },
-  {
-   "id": "FE02",
-   "name": "总装区灭火器",
-   "pos": [
-    24,
-    7
-   ],
-   "owner_id": "W02"
-  },
-  {
-   "id": "FE03",
-   "name": "包装区灭火器",
-   "pos": [
-    23,
-    12
-   ],
-   "owner_id": "W02"
-  },
-  {
-   "id": "FE04",
-   "name": "来料仓灭火器",
-   "pos": [
-    8,
-    7
-   ],
-   "owner_id": "W02"
-  }
- ],
- "obstacles": [
-  {
-   "id": "WALL_N",
-   "rect": [
-    0,
-    0,
-    40,
-    2
-   ],
-   "blocks_sight": true
-  },
-  {
-   "id": "WALL_W",
-   "rect": [
-    0,
-    2,
-    2,
-    20
-   ],
-   "blocks_sight": true
-  },
-  {
-   "id": "WALL_E",
-   "rect": [
-    37,
-    2,
-    3,
-    20
-   ],
-   "blocks_sight": true
-  },
-  {
-   "id": "WALL_S_L",
-   "rect": [
-    2,
-    21,
-    16,
-    1
-   ],
-   "blocks_sight": true
-  },
-  {
-   "id": "WALL_S_R",
-   "rect": [
-    22,
-    21,
-    15,
-    1
-   ],
-   "blocks_sight": true
-  },
-  {
-   "id": "RACK_A",
-   "rect": [
-    8,
-    8,
-    10,
-    1
-   ],
-   "blocks_sight": true
-  },
-  {
-   "id": "RACK_B",
-   "rect": [
-    20,
-    8,
-    8,
-    1
-   ],
-   "blocks_sight": true
-  },
-  {
-   "id": "MACHINE_1",
-   "rect": [
-    10,
-    3,
-    4,
-    4
-   ],
-   "blocks_sight": false
-  },
-  {
-   "id": "MACHINE_2",
-   "rect": [
-    31,
-    3,
-    4,
-    4
-   ],
-   "blocks_sight": false
-  }
- ],
- "patrol": {
-  "lead_route": [
-   [
-    12,
-    16
-   ],
-   [
-    22,
-    16
-   ],
-   [
-    33,
-    16
-   ],
-   [
-    33,
-    8
-   ],
-   [
-    22,
-    8
-   ],
-   [
-    12,
-    8
-   ]
+  "zones": [
+    {
+      "id": "Z_MEET",
+      "name": "早会区",
+      "rect": [
+        12,
+        18,
+        10,
+        3
+      ],
+      "walkable": true
+    },
+    {
+      "id": "Z_TOILET",
+      "name": "厕所",
+      "rect": [
+        3,
+        18,
+        3,
+        3
+      ],
+      "walkable": true
+    },
+    {
+      "id": "Z_WATER",
+      "name": "饮水机",
+      "rect": [
+        24,
+        18,
+        1,
+        1
+      ],
+      "walkable": true
+    },
+    {
+      "id": "Z_SMOKE",
+      "name": "吸烟室",
+      "rect": [
+        31,
+        16,
+        5,
+        3
+      ]
+    },
+    {
+      "id": "Z_CANTEEN",
+      "name": "食堂",
+      "rect": [
+        4,
+        23,
+        10,
+        3
+      ]
+    },
+    {
+      "id": "Z_DORM",
+      "name": "宿舍",
+      "rect": [
+        18,
+        23,
+        12,
+        4
+      ]
+    },
+    {
+      "id": "Z_GATE",
+      "name": "门禁",
+      "rect": [
+        18,
+        21,
+        4,
+        1
+      ]
+    }
   ],
-  "safety_route": [
-   [
-    4,
-    16
-   ],
-   [
-    20,
-    21
-   ],
-   [
-    34,
-    15
-   ],
-   [
-    23,
-    12
-   ],
-   [
-    24,
-    7
-   ],
-   [
-    6,
-    7
-   ]
-  ]
- },
- "sight": {
-  "cone_deg": 70,
-  "lead_range_cells": 7,
-  "safety_range_cells": 6,
-  "detect_prob_per_sec": 0.6,
-  "slack_hide_bonus": 0.5
- },
- "hot_start": {
-  "note": "开班预置在制品，避免前两分钟后段全员饿死",
-  "wip": {
-   "shell_raw": 8,
-   "shell": 4,
-   "shell_ok": 4,
-   "pcb": 12,
-   "adapter": 12,
-   "box": 12
+  "stations": [
+    {
+      "id": "ST01",
+      "name": "来料仓",
+      "kind": "warehouse",
+      "rect": [
+        2,
+        3,
+        6,
+        4
+      ],
+      "work_pos": [
+        8,
+        5
+      ],
+      "auto": false,
+      "cycle_ticks": 30,
+      "in_cap": 99,
+      "out_cap": 24,
+      "requires": [],
+      "produces": [
+        "pcb",
+        "shell_raw",
+        "adapter",
+        "box"
+      ],
+      "deactivate_on_in": false,
+      "lost_timeout_sec": 1200,
+      "batch_scan_min": 3,
+      "batch_scan_max": 6
+    },
+    {
+      "id": "ST02",
+      "name": "外壳注塑",
+      "kind": "process",
+      "rect": [
+        10,
+        3,
+        4,
+        4
+      ],
+      "work_pos": [
+        14,
+        5
+      ],
+      "auto": true,
+      "cycle_ticks": 20,
+      "in_cap": 8,
+      "out_cap": 8,
+      "requires": [
+        "shell_raw"
+      ],
+      "produces": [
+        "shell"
+      ],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST03",
+      "name": "去毛刺/试装",
+      "kind": "process",
+      "rect": [
+        16,
+        3,
+        3,
+        4
+      ],
+      "work_pos": [
+        16,
+        5
+      ],
+      "auto": false,
+      "cycle_ticks": 30,
+      "in_cap": 6,
+      "out_cap": 6,
+      "requires": [
+        "shell"
+      ],
+      "produces": [
+        "shell_ok"
+      ],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST04",
+      "name": "主板入壳+天线",
+      "kind": "process",
+      "rect": [
+        22,
+        3,
+        6,
+        4
+      ],
+      "work_pos": [
+        22,
+        5
+      ],
+      "auto": false,
+      "cycle_ticks": 55,
+      "in_cap": 6,
+      "out_cap": 6,
+      "requires": [
+        "shell_ok",
+        "pcb"
+      ],
+      "produces": [
+        "router_bare"
+      ],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST05",
+      "name": "刷 OpenWRT",
+      "kind": "process",
+      "rect": [
+        31,
+        3,
+        4,
+        4
+      ],
+      "work_pos": [
+        35,
+        5
+      ],
+      "auto": true,
+      "cycle_ticks": 25,
+      "in_cap": 6,
+      "out_cap": 6,
+      "requires": [
+        "router_bare"
+      ],
+      "produces": [
+        "router_fw"
+      ],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST06",
+      "name": "功能测试",
+      "kind": "process",
+      "rect": [
+        31,
+        10,
+        4,
+        4
+      ],
+      "work_pos": [
+        35,
+        12
+      ],
+      "auto": false,
+      "cycle_ticks": 40,
+      "in_cap": 6,
+      "out_cap": 6,
+      "requires": [
+        "router_fw"
+      ],
+      "produces": [
+        "router_tested"
+      ],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST07",
+      "name": "装电源/配件",
+      "kind": "process",
+      "rect": [
+        25,
+        10,
+        4,
+        4
+      ],
+      "work_pos": [
+        25,
+        12
+      ],
+      "auto": false,
+      "cycle_ticks": 25,
+      "in_cap": 6,
+      "out_cap": 6,
+      "requires": [
+        "router_tested",
+        "adapter"
+      ],
+      "produces": [
+        "router_kit"
+      ],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST08",
+      "name": "包装装箱",
+      "kind": "process",
+      "rect": [
+        19,
+        10,
+        4,
+        4
+      ],
+      "work_pos": [
+        19,
+        12
+      ],
+      "auto": false,
+      "cycle_ticks": 30,
+      "in_cap": 6,
+      "out_cap": 6,
+      "requires": [
+        "router_kit",
+        "box"
+      ],
+      "produces": [
+        "router_packed"
+      ],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST09",
+      "name": "成品仓/OQC",
+      "kind": "finished",
+      "rect": [
+        12,
+        10,
+        4,
+        4
+      ],
+      "work_pos": [
+        12,
+        12
+      ],
+      "auto": false,
+      "cycle_ticks": 15,
+      "in_cap": 12,
+      "out_cap": 99,
+      "requires": [
+        "router_packed"
+      ],
+      "produces": [],
+      "deactivate_on_in": true,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 5
+    },
+    {
+      "id": "ST10",
+      "name": "返修/报废",
+      "kind": "scrap",
+      "rect": [
+        6,
+        10,
+        4,
+        4
+      ],
+      "work_pos": [
+        6,
+        12
+      ],
+      "auto": false,
+      "cycle_ticks": 60,
+      "in_cap": 4,
+      "out_cap": 4,
+      "requires": [],
+      "produces": [],
+      "deactivate_on_in": false,
+      "lost_timeout_sec": 900,
+      "batch_scan_min": 2,
+      "batch_scan_max": 4
+    }
+  ],
+  "extinguishers": [
+    {
+      "id": "FE01",
+      "name": "注塑区灭火器",
+      "pos": [
+        14,
+        7
+      ],
+      "owner_id": "W02"
+    },
+    {
+      "id": "FE02",
+      "name": "总装区灭火器",
+      "pos": [
+        24,
+        7
+      ],
+      "owner_id": "W02"
+    },
+    {
+      "id": "FE03",
+      "name": "包装区灭火器",
+      "pos": [
+        23,
+        12
+      ],
+      "owner_id": "W02"
+    },
+    {
+      "id": "FE04",
+      "name": "来料仓灭火器",
+      "pos": [
+        8,
+        7
+      ],
+      "owner_id": "W02"
+    }
+  ],
+  "obstacles": [
+    {
+      "id": "WALL_N",
+      "rect": [
+        0,
+        0,
+        40,
+        2
+      ],
+      "blocks_sight": true
+    },
+    {
+      "id": "WALL_W",
+      "rect": [
+        0,
+        2,
+        2,
+        20
+      ],
+      "blocks_sight": true
+    },
+    {
+      "id": "WALL_E",
+      "rect": [
+        37,
+        2,
+        3,
+        20
+      ],
+      "blocks_sight": true
+    },
+    {
+      "id": "WALL_S_L",
+      "rect": [
+        2,
+        21,
+        16,
+        1
+      ],
+      "blocks_sight": true
+    },
+    {
+      "id": "WALL_S_R",
+      "rect": [
+        22,
+        21,
+        15,
+        1
+      ],
+      "blocks_sight": true
+    },
+    {
+      "id": "RACK_A",
+      "rect": [
+        8,
+        8,
+        10,
+        1
+      ],
+      "blocks_sight": true
+    },
+    {
+      "id": "RACK_B",
+      "rect": [
+        20,
+        8,
+        8,
+        1
+      ],
+      "blocks_sight": true
+    },
+    {
+      "id": "MACHINE_1",
+      "rect": [
+        10,
+        3,
+        4,
+        4
+      ],
+      "blocks_sight": false
+    },
+    {
+      "id": "MACHINE_2",
+      "rect": [
+        31,
+        3,
+        4,
+        4
+      ],
+      "blocks_sight": false
+    }
+  ],
+  "patrol": {
+    "lead_route": [
+      [
+        12,
+        16
+      ],
+      [
+        22,
+        16
+      ],
+      [
+        33,
+        16
+      ],
+      [
+        33,
+        8
+      ],
+      [
+        22,
+        8
+      ],
+      [
+        12,
+        8
+      ]
+    ],
+    "safety_route": [
+      [
+        4,
+        16
+      ],
+      [
+        20,
+        21
+      ],
+      [
+        34,
+        15
+      ],
+      [
+        23,
+        12
+      ],
+      [
+        24,
+        7
+      ],
+      [
+        6,
+        7
+      ]
+    ]
+  },
+  "sight": {
+    "cone_deg": 70,
+    "lead_range_cells": 7,
+    "safety_range_cells": 6,
+    "detect_prob_per_sec": 0.6,
+    "slack_hide_bonus": 0.5
+  },
+  "hot_start": {
+    "note": "开班预置在制品，避免前两分钟后段全员饿死",
+    "wip": {
+      "shell_raw": 8,
+      "shell": 4,
+      "shell_ok": 4,
+      "pcb": 12,
+      "adapter": 12,
+      "box": 12
+    }
   }
- }
 }

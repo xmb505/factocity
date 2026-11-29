@@ -163,7 +163,7 @@ fun main(args: Array<String>) {
 
     println("kappa-sim · ${cfg.name} · grid ${cfg.gridW}x${cfg.gridH} · ${cfg.people.size} people · ${cfg.stations.size} stations")
     println("config=${cfgDir.absolutePath}")
-    println("kanban=" + (if (kanban.offline) "offline（本地发号）" else o.kanbanUrl))
+    println("kanban=" + (if (kanban.offline) "offline（看板离线：全厂堵出货口，不发本地号）" else o.kanbanUrl))
 
     if (o.listOnly) {
         for (w in world.workers) println("worker ${w.cfg.id} ${w.cfg.name} ${w.cfg.role} station=${w.stationId} absent=${w.absent}")
@@ -219,7 +219,13 @@ fun main(args: Array<String>) {
             "sim_date=${world.simDateStr()} ticks=${world.tick} wall=${ms}ms " +
             "produced=${world.produced} wip=${world.wipTotal()} inspect=${world.dailyInspectCount} rss=${rssKb()}kB")
         println("kanban: mode=${if (kanban.offline) "offline" else "online"} label_waits=${world.labelWaits}")
-        for (s in world.stations) println("  ${s.id} ${s.cfg.name} state=${s.state} in=${s.inTotal} out=${s.outTotal}")
+        println(
+            "scanner: faults=${world.scannerFaultCount} repaired=${world.scannerRepairCount} " +
+                "network_failed=${world.scannerNetworkFailCount} recovered=${world.scannerRecoverCount} " +
+                "refused_not_at_station=${world.refusedScanCount} blocked_scan_in=${world.blockedScanInCount} " +
+                "plant_network_down=${world.plantOutage}",
+        )
+        for (s in world.stations) println("  ${s.id} ${s.cfg.name} state=${world.stationDisplayState(s)} in=${s.inTotal} out=${s.outTotal}")
         return
     }
 
@@ -312,6 +318,20 @@ fun main(args: Array<String>) {
                     "seek" -> {
                         val v = value?.asText()
                         if (v != null) world.seek(v)
+                    }
+                    // WP-4 验收：构造远程扫码（必须被拒）/ 构造扫码枪故障（外向、社恐样本）
+                    "scan_probe" -> {
+                        call.respondText(world.debugRemoteScanProbe(), ContentType.Application.Json)
+                        return@post
+                    }
+                    "sim_fault" -> {
+                        val v = value?.asText() ?: ""
+                        val parts = v.split(':')
+                        call.respondText(
+                            world.debugForceScannerFault(parts[0], parts.getOrNull(1)),
+                            ContentType.Application.Json,
+                        )
+                        return@post
                     }
                     null -> {}
                     else -> {}

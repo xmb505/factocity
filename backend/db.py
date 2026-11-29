@@ -97,7 +97,10 @@ CREATE TABLE IF NOT EXISTS alerts (
     station_id  TEXT,
     msg         TEXT NOT NULL,
     sim_sec     INTEGER NOT NULL DEFAULT 0,
-    acked       INTEGER NOT NULL DEFAULT 0
+    acked       INTEGER NOT NULL DEFAULT 0,
+    -- 结构化归因（可为 NULL：无法可靠归因的告警不硬造）
+    item_type   TEXT,
+    worker_id   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_sim ON alerts(sim_sec, id);
 
@@ -162,7 +165,7 @@ def sim_date_str(sim_unix: int, epoch_label: str = DEFAULT_EPOCH_LABEL) -> str:
 
 
 def public_alert(row: Dict[str, Any]) -> Dict[str, Any]:
-    """契约 §2 的 5 键 + v1.2 新增 sim_unix / sim_date（时间可上屏）。"""
+    """契约 §2 的 5 键 + v1.2 新增 sim_unix / sim_date + 结构化 item_type/worker_id。"""
     out = {
         "level": row.get("level"),
         "code": row.get("code"),
@@ -170,6 +173,9 @@ def public_alert(row: Dict[str, Any]) -> Dict[str, Any]:
         "station_id": row.get("station_id"),
         "msg": row.get("msg"),
         "sim_unix": int(row.get("sim_sec") or 0),
+        # 无归因时保持 null（不给空串）：消费方靠 None 判断「未归因」
+        "item_type": row.get("item_type"),
+        "worker_id": row.get("worker_id"),
     }
     out["sim_date"] = sim_date_str(out["sim_unix"])
     return out
@@ -244,6 +250,11 @@ class Database:
             ("defect_cause", "TEXT"),
             ("fault_type", "TEXT"),
             ("notes", "TEXT"),
+        ],
+        # 旧库自动升级：可为 NULL，历史告警不回填、不硬造归因
+        "alerts": [
+            ("item_type", "TEXT"),
+            ("worker_id", "TEXT"),
         ],
     }
 
@@ -429,13 +440,16 @@ class Database:
         sim_sec: int = 0,
         serial_no: Optional[str] = None,
         station_id: Optional[str] = None,
+        item_type: Optional[str] = None,
+        worker_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         msg = msg if len(msg) <= 120 else msg[:117] + "..."
         with self.tx() as conn:
             conn.execute(
-                "INSERT INTO alerts (level, code, serial_no, station_id, msg, sim_sec, acked) "
-                "VALUES (?,?,?,?,?,?,0)",
-                (level, code, serial_no, station_id, msg, int(sim_sec)),
+                "INSERT INTO alerts (level, code, serial_no, station_id, msg, sim_sec, "
+                "acked, item_type, worker_id) VALUES (?,?,?,?,?,?,0,?,?)",
+                (level, code, serial_no, station_id, msg, int(sim_sec),
+                 item_type, worker_id),
             )
         return {
             "level": level,
@@ -443,12 +457,14 @@ class Database:
             "serial_no": serial_no,
             "station_id": station_id,
             "msg": msg,
+            "item_type": item_type,
+            "worker_id": worker_id,
         }
 
     def active_alerts(self, limit: int = 200) -> List[Dict[str, Any]]:
         rows = self.query(
-            "SELECT level, code, serial_no, station_id, msg, sim_sec FROM alerts "
-            "WHERE acked=0 ORDER BY sim_sec DESC, id DESC LIMIT ?",
+            "SELECT level, code, serial_no, station_id, msg, sim_sec, item_type, worker_id "
+            "FROM alerts WHERE acked=0 ORDER BY sim_sec DESC, id DESC LIMIT ?",
             (limit,),
         )
         return [public_alert(r) for r in rows]
@@ -462,8 +478,8 @@ class Database:
 
     def alerts_for_item(self, serial_no: str, limit: int = 50) -> List[Dict[str, Any]]:
         rows = self.query(
-            "SELECT level, code, serial_no, station_id, msg, sim_sec FROM alerts "
-            "WHERE serial_no=? ORDER BY id DESC LIMIT ?",
+            "SELECT level, code, serial_no, station_id, msg, sim_sec, item_type, worker_id "
+            "FROM alerts WHERE serial_no=? ORDER BY id DESC LIMIT ?",
             (serial_no, limit),
         )
         return [public_alert(r) for r in rows]

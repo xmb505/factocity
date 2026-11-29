@@ -320,6 +320,8 @@ class Engine:
         serial_no: Optional[str] = None,
         station_id: Optional[str] = None,
         level: Optional[str] = None,
+        item_type: Optional[str] = None,
+        worker_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         self.version += 1
         return self.db.add_alert(
@@ -329,6 +331,8 @@ class Engine:
             sim_sec,
             serial_no,
             station_id,
+            item_type=item_type,
+            worker_id=worker_id,
         )
 
     # ------------------------------------------------- 告警正文的人话（只影响 msg）
@@ -492,6 +496,8 @@ class Engine:
                                 sim,
                                 serial,
                                 st.id,
+                                item_type=req,
+                                worker_id=worker_id,
                             )
                         )
                         self.db.add_audit(
@@ -575,7 +581,11 @@ class Engine:
     def _hse_alerts(
         self, station_id: str, worker_id: str, nfc_id: str, sim_sec: int, serial: str
     ) -> List[dict]:
-        """契约 §2.1/§7.3：借卡代扫、无证操作，每次 scan/out 独立判定。"""
+        """契约 §2.1/§7.3：借卡代扫、无证操作，每次 scan/out 独立判定。
+
+        结构化 ``worker_id`` 一律记**实操人**（``worker_id``）；刷卡人 ``nfc_id``
+        只保留在 msg 与审计里，避免下游把刷卡人误认成责任人。
+        """
         alerts: List[dict] = []
         if nfc_id and nfc_id != worker_id:
             alerts.append(
@@ -586,6 +596,7 @@ class Engine:
                     sim_sec,
                     serial,
                     station_id,
+                    worker_id=worker_id,
                 )
             )
             self.db.add_audit(
@@ -603,6 +614,7 @@ class Engine:
                     sim_sec,
                     serial,
                     station_id,
+                    worker_id=worker_id,
                 )
             )
             self.db.add_audit(
@@ -761,6 +773,8 @@ class Engine:
                         sim,
                         serial_no,
                         from_station,
+                        item_type=deduct_type,
+                        worker_id=operator_id,
                     )
                 )
             if after < 0:
@@ -772,6 +786,8 @@ class Engine:
                         sim,
                         serial_no,
                         from_station,
+                        item_type=deduct_type,
+                        worker_id=operator_id,
                     )
                 )
             qa_id = self.config.qa_station_id
@@ -866,6 +882,8 @@ class Engine:
                         sim,
                         phantom["serial_no"],
                         station_id,
+                        item_type=phantom["item_type"],
+                        worker_id=phantom.get("producer_worker_id") or None,
                     )
                 )
                 self.db.add_audit(
@@ -998,6 +1016,8 @@ class Engine:
                     sim,
                     serial_no,
                     qa_id,
+                    item_type=item["item_type"],
+                    worker_id=accountable,
                 )
             ]
             self.version += 1

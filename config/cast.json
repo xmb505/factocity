@@ -183,7 +183,9 @@
       "batch_habit": 0.3,
       "skip_scan_prob": 0.004,
       "phantom_prob": 0.0001,
-      "defect_prob": 0.0025
+      "defect_prob": 0.0025,
+      "shy": true,
+      "shy_reason": "帕秋莉·诺蕾姬（闭门读书，不爱见人）"
     },
     {
       "id": "W09",
@@ -338,7 +340,9 @@
       "batch_habit": 0.7,
       "skip_scan_prob": 0.032,
       "phantom_prob": 0.0003,
-      "defect_prob": 0.01125
+      "defect_prob": 0.01125,
+      "shy": true,
+      "shy_reason": "露米娅（话极少）"
     },
     {
       "id": "W16",
@@ -462,7 +466,9 @@
       "batch_habit": 0.9,
       "skip_scan_prob": 0.036,
       "phantom_prob": 0.0009,
-      "defect_prob": 0.0075
+      "defect_prob": 0.0075,
+      "shy": true,
+      "shy_reason": "蓬莱山辉夜（NEET，常年不出门）"
     },
     {
       "id": "W22",
@@ -507,7 +513,9 @@
       "batch_habit": 0.3,
       "skip_scan_prob": 0.004,
       "phantom_prob": 0.0,
-      "defect_prob": 0.0025
+      "defect_prob": 0.0025,
+      "shy": true,
+      "shy_reason": "古明地觉（读心，怕人多）"
     },
     {
       "id": "W24",
@@ -565,7 +573,9 @@
       "batch_habit": 0.4,
       "skip_scan_prob": 0.012,
       "phantom_prob": 0.0001,
-      "defect_prob": 0.01
+      "defect_prob": 0.01,
+      "shy": true,
+      "shy_reason": "大妖精（内向，声音小）"
     },
     {
       "id": "W27",

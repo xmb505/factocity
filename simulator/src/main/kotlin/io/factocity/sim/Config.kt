@@ -67,6 +67,8 @@ data class PersonCfg(
     val skipScanProb: Double = 0.0,
     val phantomProb: Double = 0.0,
     val defectProb: Double = 0.01,
+    /** 社恐标签（cast.json）：报修不广播、不围观，自己小声去找 W05 */
+    val shy: Boolean = false,
 )
 
 data class ShiftCfg(
@@ -99,6 +101,8 @@ class Config(
     val people: List<PersonCfg>,
     val calendar: CalendarCfg = CalendarCfg(),
     val extinguishers: List<ExtinguisherCfg> = emptyList(),
+    /** 物理扫码半径（格，Chebyshev）：操作人必须走到目标工站 work_pos 这么近才能扫码 */
+    val scanReachCell: Double = 1.0,
 ) {
     fun zone(id: String): ZoneCfg? = zones.firstOrNull { it.id == id }
 }
@@ -219,6 +223,7 @@ fun loadConfig(configDir: File): Config {
             skipScanProb = p["skip_scan_prob"]?.asDouble() ?: 0.0,
             phantomProb = p["phantom_prob"]?.asDouble() ?: 0.0,
             defectProb = p["defect_prob"]?.asDouble() ?: 0.01,
+            shy = p["shy"]?.asBoolean() ?: false,
         )
     }
 
@@ -238,6 +243,7 @@ fun loadConfig(configDir: File): Config {
         people = people,
         calendar = calendar,
         extinguishers = extinguishers,
+        scanReachCell = fac["scan_reach_cell"]?.asDouble() ?: 1.0,
     )
 }
 

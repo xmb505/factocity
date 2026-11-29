@@ -7,7 +7,8 @@ import re
 
 API = "/api/v1"
 SERIAL_RE = re.compile(r"^[A-Z][A-Z0-9_]*_[0-9A-F]{8}$")
-ALERT_KEYS = {"level", "code", "serial_no", "station_id", "msg"}
+ALERT_KEYS = {"level", "code", "serial_no", "station_id", "msg",
+              "item_type", "worker_id"}
 WORKER_META_KEYS = {"id", "name", "job", "role", "avatar"}
 
 

@@ -32,7 +32,7 @@ warning 并降级为内置默认值（10 工站 / 8 名关键角色）。数据�
 | POST | `/api/v1/supervisor/revive` | `mode=lost\|qa`；3 次升级、QA 送 ST10 |
 | POST | `/api/v1/supervisor/spot_check` | `delta=-1`、强制报告、扣款责任人、空气件坐实 |
 | POST | `/api/v1/qa/resolve` | repaired → ST09、`修复xN`；scrapped → 终态 + 定责/申诉 |
-| GET | `/api/v1/kanban/state` | 契约 §12 整帧（双缓冲、污染、活跃告警、统计、归档）+ `workers_meta` 纯人事档案 |
+| GET | `/api/v1/kanban/state` | 契约 §12 整帧（双缓冲、污染、活跃告警 9 键、统计、归档）+ `workers_meta` 纯人事档案 |
 | GET | `/api/v1/workers` | `{"ok":true,"workers":{...}}`，与 `kanban/state.workers_meta` 同结构 |
 | GET | `/api/v1/kanban/stream` | SSE：`hello` → `state`（变化时 ≤1 帧/秒，空闲 15s keep-alive） |
 | GET | `/api/v1/items/{serial_no}` | 拆机溯源（history / tainted_by / alerts） |
@@ -70,8 +70,31 @@ warning 并降级为内置默认值（10 工站 / 8 名关键角色）。数据�
   （`W12` → 芙兰朵露）和中文物料名（`shell_ok` → 合格外壳），并保留 `serial_no`；
   `__PREV_SHIFT__` / 未知 id 原样输出，不编造。物料名默认取内置 BOM 中文表
   （与 kanban-ui 同源），`factory.json` 可用 `item_labels` 逐键覆盖。历史告警不追溯改写。
+  物料码与责任人另以结构化字段 `item_type` / `worker_id` 给出（见下节），文案本身不变。
 - **`workers_meta`**：`{ [id]: {id, name, job, role, avatar} }`，直接来自
   `cast.json` 的 `people`；**纯人事档案**，不含 pos/坐标/state/exec/在岗状态等实时字段。
+
+## 告警结构化字段（`item_type` / `worker_id`）
+
+`alerts` 表新增两个**可为 NULL** 的列，`GET /kanban/state`、各操作响应的
+`alerts[]`（以及 `GET /items/{serial_no}.alerts`）统一返回 **9 键**：
+
+`level, code, serial_no, station_id, msg, sim_unix, sim_date, item_type, worker_id`
+
+`item_type` / `worker_id` 无可靠归因时为 `null`（不是空串）；中文 `msg` 文案保持不变，
+前端/播报继续用 `msg`，模拟器与核账改用这两个字段，不再从 `msg` 里硬抠物料名。
+
+| code | `item_type` | `worker_id` |
+| --- | --- | --- |
+| `DISHONESTY` | 被扣到负的物料码 | 操作人（QA 复活场景为 `operator_id`） |
+| `PHANTOM` | 该件物料码 | 刷码人 |
+| `HSE` | `null` | **实操人**（`worker_id`；刷卡人 `nfc_id` 只留在 `msg`/审计） |
+| `DEFECT` | 物料码 | 责任产出人（定责对象，未知时回退班组长） |
+| `WRONG_MATERIAL` | 实际扣减的物料码 | 操作人 |
+| `LOST` | `null` | `null`（暂无法可靠归因，不硬造） |
+
+老库启动时用 `PRAGMA table_info` 检测并幂等 `ALTER TABLE alerts ADD COLUMN`，不删库重建；
+历史告警两列保持 `NULL`，不回填、不改写。
 
 ## 与契约的已知偏差（有意，均不影响冻结字段）
 
@@ -89,5 +112,6 @@ warning 并降级为内置默认值（10 工站 / 8 名关键角色）。数据�
 ## 表结构
 
 `items`（契约 10 列 + 追溯扩展列）、`taint_pools`（`station_id, item_type` 联合主键，
-按品类分池）、`alerts`、`audit_logs`，另加 `station_ledger`（按品类的双缓冲计数，
-允许为负）与 `serial_seq`（全局发号计数）。
+按品类分池）、`alerts`（含可为 NULL 的 `item_type` / `worker_id` 结构化归因列）、
+`audit_logs`，另加 `station_ledger`（按品类的双缓冲计数，允许为负）与
+`serial_seq`（全局发号计数）。
