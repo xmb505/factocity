@@ -124,6 +124,11 @@ export const ALERT_CODE_MAP: Record<string, AlertCodeMeta> = {
   HSE: { name: 'HSE 越权', desc: '安全/借卡无证等 HSE 越权行为', color: '#eab308' },
   DEFECT: { name: '次品报废', desc: '质检判废并定责', color: '#f97316' },
   WRONG_MATERIAL: { name: '错料流入', desc: '错误物料流入了不该进的工站', color: '#a855f7' },
+  REFUND: {
+    name: '找回补发',
+    desc: '确认丢失后又被下游扫中，扣款已全额补发（历史喜报，无需处理）',
+    color: '#22d3ee',
+  },
 }
 
 export interface AlertCodeEntry extends AlertCodeMeta {
