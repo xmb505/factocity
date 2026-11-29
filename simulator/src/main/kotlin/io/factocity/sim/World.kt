@@ -289,6 +289,10 @@ class WorkerAgent(val cfg: PersonCfg, val index: Int) {
     var reconciling = false
     var reconcileCell: Pair<Int, Int>? = null
 
+    // Step 3 负库存闭环：班长平账时被点名的当事人原地配合核对（与上面丢件对账互不干扰）
+    var deficitHold = false
+    var deficitHoldCell: Pair<Int, Int>? = null
+
     // ---- WP-4：按扳机失败后才发现扫码枪坏了
     /** 此前一直显示 WAITING_LABEL 的执行态（仅展示；到点自动失效） */
     var waitingLabelUntil = -1e9
@@ -424,6 +428,19 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     private var reconcileWorkerLine = ""
     var reconcileCount = 0L
     var reconcileDoneCount = 0L
+
+    // ---- Step 3：负库存闭环（补扫优先 → 班长平账 +1），与丢件复核/对账状态机互不影响
+    /** 当前正在处理的一单（null = 空闲） */
+    private var deficitCase: DeficitCase? = null
+    /** 排队等处理的单（同一 (站, 品类) 只排一单） */
+    private val deficitQueue = ArrayList<DeficitCase>()
+    /** 接单去抖："ST07/router_tested" → 上次接单时刻（300 模拟秒内不重复接单） */
+    private val deficitDebounce = HashMap<String, Double>()
+    /** 每站最近一次出库扫码的**实操人**（当事人）：班长平账时点名用 */
+    private val lastOutWorker = HashMap<String, String>()
+    var deficitRescanCount = 0L
+    var deficitSettledCount = 0L
+    var deficitProbeCount = 0L
 
     // ---- WP-4 扫码枪离线闭环状态
     /** 看板真断网（clock/健康检查连续失败）：全厂所有扫码枪都打不出码 */
@@ -1156,28 +1173,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 emitEvent(
                     "dishonesty", "station" to st.id, "item" to type, "serial" to a.serialNo,
                     "worker_id" to a.workerId, "msg" to a.msg,
+                    "deficit_qty" to a.deficitQty,
+                    "first_negative_sim_unix" to a.firstNegativeSimUnix,
                 )
-                negativeSightings.removeAll { it.handled }        // 只留未处理线索，避免列表无限长
-                // 漏扫造成的负库存：实物就在本站 inBuf 里，先安排现场补扫把账平回来（W01 核账仍会到场）
-                val skip = if (type != null) skippedParts.firstOrNull {
-                    it.stationId == st.id && it.itemType == type
-                } else null
-                if (skip != null) {
-                    // 一次漏扫只报一条 DISHONESTY：先锁住本站出库扫码，等 60~120s 后补扫把账回正
-                    st.shortageLock = true
-                    emitEvent(
-                        "shortage_lock", "station" to st.id, "item" to type,
-                        "serial" to skip.serial, "ready_in" to
-                            J.n2((skip.readyAt - simSec).coerceAtLeast(0.0)),
-                    )
-                    if (rescanQueue.none { it.serial == skip.serial }) rescanQueue.add(skip)
-                } else if (type != null &&
-                    negativeSightings.none { it.stationId == st.id && it.itemType == type }
-                ) {
-                    negativeSightings.add(NegativeSighting(st.id, type, a.serialNo, simSec))
-                }
-                pushFeed("W01", "${st.cfg.name} 账对不上了，过去核一核")
-                maybeStartReconcile(a)
+                // Step 3：负库存只走「补扫优先 → 班长平账 +1」这条新链路。
+                // 旧的负库存点检(-1) / 当面对账(-1) 不再接 DISHONESTY，避免两种方向同时改同一本账。
+                acceptDeficit(a)
             }
             "PHANTOM" -> {
                 emitEvent(
@@ -1561,6 +1562,417 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     }
 
     // ------------------------------------------------------------------
+    // Step 3 · 负库存闭环（补扫优先 → 班长平账 +1）
+    //
+    // 数据源只认 DISHONESTY 的结构化字段（station_id / item_type / deficit_qty）。
+    // 与上面的「当面对账(-1)」「丢件复核」状态机完全分开，互不接管：
+    //   ① 有实物漏扫件 → 派该站最近的合格在岗人现场补扫（已有 scan/in 补扫路径）；
+    //   ② 补完账回正/变浅 → 结束不找人；无实物可补或补完仍负 → 班长 W01 找当事人平负账。
+    // ------------------------------------------------------------------
+
+    /** 接一张负库存单（结构化去重 + 队列上限 + 300 模拟秒去抖） */
+    private fun acceptDeficit(a: KanbanAlert) {
+        if (!onDutyNow()) return
+        val stationId = a.stationId ?: return
+        val itemType = a.itemType ?: return              // 契约 v1.3：绝不从 msg 抠物料名
+        val st = stations.firstOrNull { it.id == stationId } ?: return
+        val key = "$stationId/$itemType"
+        if (simSec - (deficitDebounce[key] ?: -1e9) < Chaos.DEFICIT_COOLDOWN_SEC) return
+        val cur = deficitCase
+        if (cur != null && cur.stationId == stationId && cur.itemType == itemType) return
+        if (deficitQueue.any { it.stationId == stationId && it.itemType == itemType }) return
+        if (cur != null && deficitQueue.size >= Chaos.DEFICIT_QUEUE_MAX) return
+        deficitDebounce[key] = simSec
+        val case = DeficitCase(stationId, itemType, a.deficitQty ?: 1, simSec)
+        if (cur == null) {
+            deficitCase = case
+            startDeficit(case)
+        } else {
+            deficitQueue.add(case)
+        }
+    }
+
+    /** 新单开工：先看有没有实物可补，没有就直接转班长平账 */
+    private fun startDeficit(c: DeficitCase) {
+        val st = stations.firstOrNull { it.id == c.stationId } ?: return abortDeficit(c, "no_station")
+        c.reporterId = reporterFor(st)
+        c.localInAtAccept = st.countIn(c.itemType)
+        val skips = deficitSkips(c)
+        if (skips.isEmpty()) {
+            escalateDeficit(c, "no_physical_part")     // 该站该品类根本没有在途漏扫件
+            return
+        }
+        // 有实物漏扫：先锁住本站出库扫码（别继续把账扣得更深），再派最近的合格在岗人补扫
+        if (!st.shortageLock) {
+            st.shortageLock = true
+            emitEvent(
+                "shortage_lock", "station" to st.id, "item" to c.itemType,
+                "serial" to skips.first().serial, "ready_in" to 0.0,
+            )
+        }
+        assignDeficitRescan(c, st)
+    }
+
+    /** 派该站最近的合格在岗人去做现场补扫（找不到人就在 DEFICIT_PICK_TIMEOUT_SEC 后转班长） */
+    private fun assignDeficitRescan(c: DeficitCase, st: StationSim) {
+        val w = pickDeficitRescanWorker(st)
+        if (w == null) {
+            if (c.rescanAssignedAt < 0) c.rescanAssignedAt = simSec
+            if (simSec - c.rescanAssignedAt > Chaos.DEFICIT_PICK_TIMEOUT_SEC) {
+                escalateDeficit(c, "no_rescan_worker")
+            }
+            return
+        }
+        c.phase = "rescan"
+        c.rescanWorkerId = w.cfg.id
+        c.rescanAssignedAt = simSec
+        w.overrideIntent = "deficit_rescan"
+        w.overrideUntil = tod() + 3600
+        w.overrideTarget = scanSpot(st)
+        deficitRescanCount += 1
+        emitEvent(
+            "deficit_rescan_start", "station" to st.id, "item" to c.itemType,
+            "worker" to w.cfg.id, "deficit_qty" to c.deficitQty, "parts" to deficitSkips(c).size,
+        )
+        pushFeed(w.cfg.id, "${st.cfg.name} ${itemLabel(c.itemType)} 账对不上，这批没入库，我补扫一下")
+    }
+
+    /** 该站该品类实物漏扫但未补扫的件（班长/工人补扫都走这个清单） */
+    private fun deficitSkips(c: DeficitCase): List<SkippedPart> =
+        skippedParts.filter { it.stationId == c.stationId && it.itemType == c.itemType }
+
+    /** 当事人：上次在该站出库的实操人；没有就退回站长操作工 / 班长 */
+    private fun reporterFor(st: StationSim): String {
+        lastOutWorker[st.id]?.let { id -> if (workers.any { it.cfg.id == id }) return id }
+        return st.operator ?: leadWorker?.cfg?.id ?: "W01"
+    }
+
+    /** 该站最近的合格（certified_stations 含本站）在岗人：排除班长/安全员/厂长与手上有活的人 */
+    private fun pickDeficitRescanWorker(st: StationSim): WorkerAgent? {
+        val spot = scanSpot(st)
+        return workers.asSequence()
+            .filter { !it.absent && it !== leadWorker }
+            .filter { it.cfg.role != "lead" && it.cfg.role != "safety" && it.cfg.role != "boss" }
+            .filter { isCertified(it, st.id) }
+            .filter { it.carryJobs.isEmpty() && it.huntTarget == null && !it.reconciling && !it.deficitHold }
+            .filter { inScans[it.cfg.id] == null }
+            .filter {
+                it.overrideIntent == null || it.overrideIntent == "work" ||
+                    it.overrideIntent == "deficit_rescan"
+            }
+            .minByOrNull {
+                kotlin.math.hypot(it.x - (spot.first + 0.5), it.y - (spot.second + 0.5))
+            }
+    }
+
+    /** 该 (站, 品类) 正被负库存单占着：自动补扫队列先别抢（留给派出去的现场人） */
+    private fun deficitReserved(stationId: String, itemType: String): Boolean {
+        val cur = deficitCase
+        if (cur != null && cur.stationId == stationId && cur.itemType == itemType) return true
+        return deficitQueue.any { it.stationId == stationId && it.itemType == itemType }
+    }
+
+    /** 每 tick 推进负库存单；产线其它状态机照常跑 */
+    private fun stepDeficit() {
+        if (deficitCase == null && deficitQueue.isNotEmpty()) {
+            val next = deficitQueue.removeAt(0)
+            deficitCase = next
+            startDeficit(next)
+        }
+        val c = deficitCase ?: return
+        if (!onDutyNow()) { abortDeficit(c, "off_duty"); return }
+        when (c.phase) {
+            "rescan" -> stepDeficitRescan(c)
+            "supervisor", "talk" -> stepDeficitSupervisor(c)
+            else -> abortDeficit(c, "bad_phase:" + c.phase)
+        }
+    }
+
+    /** 补扫阶段：派出去的人走到工站旁再逐件 scan/in；补完按亏空深浅决定收工还是转班长 */
+    private fun stepDeficitRescan(c: DeficitCase) {
+        val st = stations.firstOrNull { it.id == c.stationId } ?: return abortDeficit(c, "no_station")
+        val workerId = c.rescanWorkerId
+        if (workerId == null) {
+            assignDeficitRescan(c, st)
+            return
+        }
+        val w = workers.firstOrNull { it.cfg.id == workerId }
+        if (w == null || w.absent) {
+            c.rescanWorkerId = null
+            if (simSec - c.createdAt > Chaos.DEFICIT_RESCAN_TIMEOUT_SEC) {
+                escalateDeficit(c, "rescan_worker_gone")
+            }
+            return
+        }
+        // 保活：人还在路上就持续把目标点压在工站扫描位（不远程代扫）
+        w.overrideIntent = "deficit_rescan"
+        w.overrideUntil = tod() + 3600
+        w.overrideTarget = scanSpot(st)
+        if (!canScanAt(w, st)) {
+            if (simSec - c.rescanAssignedAt > Chaos.DEFICIT_RESCAN_TIMEOUT_SEC) {
+                emitEvent(
+                    "deficit_rescan_timeout", "station" to st.id,
+                    "item" to c.itemType, "worker" to workerId,
+                )
+                escalateDeficit(c, "rescan_timeout")
+            }
+            return
+        }
+        // 到场：走已有补扫路径（guardScanAt + revive + scan/in）；每 tick 最多 3 件
+        var done = 0
+        for (skip in deficitSkips(c)) {
+            if (done >= 3) break
+            if (rescanBy(w.cfg.id, st.id, skip.itemType, skip.serial, skip.from)) {
+                c.rescanned += 1
+                done += 1
+                emitEvent(
+                    "rescan_in", "station" to st.id, "serial" to skip.serial,
+                    "item" to skip.itemType, "by" to w.cfg.id, "via" to "deficit",
+                )
+            } else {
+                c.failedRescans += 1
+                emitEvent(
+                    "rescan_failed", "station" to st.id, "serial" to skip.serial,
+                    "via" to "deficit",
+                )
+                // 同一件反复补不上：把这条漏扫线索移出队列，别无限重试同一件
+                skippedParts.removeAll { it.serial == skip.serial }
+                rescanQueue.removeAll { it.serial == skip.serial }
+                break
+            }
+        }
+        if (deficitSkips(c).isNotEmpty()) return
+        val left = (c.deficitQty - c.rescanned).coerceAtLeast(0)
+        if (c.rescanned > 0) {
+            // 补扫把漏掉的实物补回账面：回正或缺口变浅 → 结束，不再找人
+            if (st.shortageLock) st.shortageLock = false
+            settleDeficit(c, "rescan", c.rescanned, w.cfg.id, left)
+        } else {
+            escalateDeficit(c, if (c.failedRescans > 0) "rescan_failed" else "no_physical_part")
+        }
+    }
+
+    /** 无实物可补 / 补完仍负：派班长 W01 走到该站找当事人面对面对账，谈完 +1 平账 */
+    private fun escalateDeficit(c: DeficitCase, why: String) {
+        val st = stations.firstOrNull { it.id == c.stationId } ?: return abortDeficit(c, "no_station")
+        // 补扫人手里的临时意图收回来（人还站着，不用再跑）
+        c.rescanWorkerId?.let { id ->
+            workers.firstOrNull { it.cfg.id == id }?.let { w ->
+                if (w.overrideIntent == "deficit_rescan") {
+                    w.overrideIntent = null
+                    w.overrideUntil = 0
+                    w.overrideTarget = null
+                }
+            }
+        }
+        val reporter = c.reporterId ?: reporterFor(st)
+        c.reporterId = reporter
+        c.phase = "supervisor"
+        c.supervisorSince = simSec
+        emitEvent(
+            "deficit_went_to_supervisor", "station" to st.id, "item" to c.itemType,
+            "reporter" to reporter, "why" to why,
+            "deficit_qty" to c.deficitQty, "rescanned" to c.rescanned,
+        )
+        pushFeed("W01", "${st.cfg.name} ${itemLabel(c.itemType)} 账对不上（$why），无实物可补，去平账")
+    }
+
+    /** 班长阶段：走到当事人 → 面对面 3~4 模拟秒 → spot_check(delta=+1) 平负账 1 件 */
+    private fun stepDeficitSupervisor(c: DeficitCase) {
+        val lead = leadWorker ?: return abortDeficit(c, "no_lead")
+        val st = stations.firstOrNull { it.id == c.stationId } ?: return abortDeficit(c, "no_station")
+        if (simSec - c.supervisorSince > Chaos.DEFICIT_SETTLE_TIMEOUT_SEC) {
+            emitEvent(
+                "deficit_settle_timeout", "station" to st.id, "item" to c.itemType,
+                "reporter" to c.reporterId,
+            )
+            return abortDeficit(c, "supervisor_timeout")
+        }
+        val reporter = c.reporterId?.let { id -> workers.firstOrNull { it.cfg.id == id } }
+        val reporterHere = reporter != null && !reporter.absent
+        if (c.phase == "supervisor") {
+            // 班长手上别的活没忙完就先等（有货/揪人/丢件复核/点检/旧对账）
+            if (lead.carryJobs.isNotEmpty() || lead.huntTarget != null) return
+            if (recoverTarget != null || spotTask != null || lostReview != null ||
+                reconcileTask?.started == true
+            ) return
+            if (lead.overrideIntent != null && lead.overrideIntent != "deficit_settle" &&
+                tod() < lead.overrideUntil
+            ) return
+            val stationSpot = scanSpot(st)
+            val target = if (reporterHere) {
+                nearestWalkable(reporter!!.x.toInt() to reporter.y.toInt())
+            } else {
+                stationSpot
+            }
+            lead.overrideIntent = "deficit_settle"
+            lead.overrideUntil = tod() + Chaos.DEFICIT_SETTLE_TIMEOUT_SEC.toInt()
+            lead.overrideTarget = target
+            val dist = if (reporterHere) {
+                kotlin.math.hypot(lead.x - reporter!!.x, lead.y - reporter.y)
+            } else {
+                kotlin.math.hypot(
+                    lead.x - (stationSpot.first + 0.5), lead.y - (stationSpot.second + 0.5),
+                )
+            }
+            if (dist > Chaos.DEFICIT_CATCH_DIST) return
+            // 追上了：当场对账 3~4 模拟秒（当事人原地停步配合）
+            c.phase = "talk"
+            c.caughtAt = simSec
+            c.talkUntil = simSec + Chaos.DEFICIT_TALK_MIN +
+                rnd.nextDouble() * (Chaos.DEFICIT_TALK_MAX - Chaos.DEFICIT_TALK_MIN)
+            if (reporterHere) {
+                reporter!!.deficitHold = true
+                reporter.deficitHoldCell =
+                    nearestWalkable(reporter.x.toInt() to reporter.y.toInt())
+                c.reporterHeld = true
+                reporter.bubbleOverride = "我看看账…"
+                reporter.bubbleOverrideUntil = simSec + 8
+            }
+            emitEvent(
+                "deficit_face_to_face", "station" to st.id, "item" to c.itemType,
+                "reporter" to c.reporterId, "by" to lead.cfg.id,
+                "dist" to J.n2(dist), "talk_sec" to J.n2(c.talkUntil - simSec),
+            )
+            pushFeed("W01", "这账对不上，过来对一下（${st.cfg.name} ${itemLabel(c.itemType)}）")
+            return
+        }
+        // talk：双方原地站定，时间到就平账
+        lead.overrideIntent = "deficit_settle"
+        lead.overrideUntil = tod() + Chaos.DEFICIT_SETTLE_TIMEOUT_SEC.toInt()
+        lead.overrideTarget = nearestWalkable(lead.x.toInt() to lead.y.toInt())
+        if (reporterHere && reporter!!.deficitHold) {
+            reporter.deficitHoldCell = reporter.deficitHoldCell ?: nearestWalkable(
+                reporter.x.toInt() to reporter.y.toInt(),
+            )
+        }
+        if (simSec < c.talkUntil) return
+        settleDeficitBySpotCheck(c, st, reporter, lead)
+    }
+
+    /** 班长平账：spot_check(delta=+1)，责任人 = 当事人，报告写清「无实物可补」 */
+    private fun settleDeficitBySpotCheck(
+        c: DeficitCase,
+        st: StationSim,
+        reporter: WorkerAgent?,
+        lead: WorkerAgent,
+    ) {
+        val type = c.itemType
+        if (!(st.cfg.requires.contains(type) || st.cfg.produces.contains(type))) {
+            emitEvent(
+                "spot_check_skipped", "station" to st.id, "item" to type,
+                "kind" to "deficit", "why" to "no_in_ledger",
+            )
+            return abortDeficit(c, "no_in_ledger")
+        }
+        // 走到/work 到平账之间，缺口可能已经被在途到货填平：账不欠了就不许再 +1（否则凭空造死库存）
+        val cur = backendInBuf(st.id, type)
+        if (cur != null && cur >= 0) {
+            emitEvent(
+                "deficit_already_clear", "station" to st.id, "item" to type, "in_buf" to cur,
+            )
+            pushFeed("W01", "${st.cfg.name} ${itemLabel(type)} 账已经平了，不用再动")
+            return settleDeficit(c, "recovered", 0, c.reporterId)
+        }
+        val accountable = c.reporterId ?: st.operator ?: lead.cfg.id
+        val report = "班长现场核账：${st.cfg.name} ${itemLabel(type)} 无实物可补，平负账 1 件"
+        val ok = kanban?.spotCheck(
+            st.id, type, report, accountable, lead.cfg.id, simSec.toLong(), delta = 1,
+        ) ?: true
+        if (!ok) {
+            emitEvent("spot_check_failed", "station" to st.id, "item" to type, "via" to "deficit")
+            return abortDeficit(c, "spot_check_failed")
+        }
+        spotCheckCount += 1
+        emitEvent(
+            "spot_check", "station" to st.id, "item" to type, "kind" to "deficit",
+            "delta" to 1, "by" to lead.cfg.id, "accountable" to accountable,
+            "reporter" to c.reporterId, "report" to report,
+        )
+        pushFeed("W01", "${st.cfg.name} ${itemLabel(type)} 无实物可补，平负账 1 件，扣 $accountable")
+        settleDeficit(c, "spot_check", 1, accountable)
+    }
+
+    /** 拉到后端该站该品类当前账面 in_buf（静默 GET /kanban/state）；离线/取不到返回 null */
+    private fun backendInBuf(stationId: String, itemType: String): Int? {
+        val node = kanban?.stateQuiet() ?: return null
+        val arr = node["stations"] ?: return null
+        if (!arr.isArray) return null
+        for (s in arr) {
+            if (s["station_id"]?.takeIf { !it.isNull }?.asText() != stationId) continue
+            val ib = s["in_buf"] ?: return 0
+            if (!ib.isObject) return 0
+            // /kanban/state 的 in_buf 只列非零项：没有该品类 = 账面 0
+            return ib[itemType]?.takeIf { !it.isNull }?.asInt() ?: 0
+        }
+        return null
+    }
+
+    /** 收一单：清掉当事人的按住状态、解出库锁、落 deficit_settled，再接下一单 */
+    private fun settleDeficit(
+        c: DeficitCase,
+        via: String,
+        delta: Int,
+        workerId: String?,
+        deficitLeft: Int = -1,
+    ) {
+        releaseDeficitHold(c)
+        val st = stations.firstOrNull { it.id == c.stationId }
+        if (st != null && deficitSkips(c).isEmpty()) st.shortageLock = false
+        deficitSettledCount += 1
+        emitEvent(
+            "deficit_settled", "station" to c.stationId, "item" to c.itemType,
+            "worker" to workerId, "delta" to delta, "via" to via,
+            "deficit_qty" to c.deficitQty, "rescanned" to c.rescanned,
+            "deficit_left" to if (deficitLeft >= 0) deficitLeft else null,
+        )
+        finishDeficit()
+    }
+
+    /** 放弃一单（下班/人没了/超时/账本没法扣）：留事件，别把班长钉死 */
+    private fun abortDeficit(c: DeficitCase, why: String) {
+        releaseDeficitHold(c)
+        c.rescanWorkerId?.let { id ->
+            workers.firstOrNull { it.cfg.id == id }?.let { w ->
+                if (w.overrideIntent == "deficit_rescan") {
+                    w.overrideIntent = null
+                    w.overrideUntil = 0
+                    w.overrideTarget = null
+                }
+            }
+        }
+        leadWorker?.let { lead ->
+            if (lead.overrideIntent == "deficit_settle") {
+                lead.overrideIntent = null
+                lead.overrideUntil = 0
+                lead.overrideTarget = null
+            }
+        }
+        emitEvent(
+            "deficit_aborted", "station" to c.stationId, "item" to c.itemType,
+            "phase" to c.phase, "why" to why, "deficit_qty" to c.deficitQty,
+        )
+        finishDeficit()
+    }
+
+    private fun releaseDeficitHold(c: DeficitCase) {
+        if (!c.reporterHeld) return
+        c.reporterId?.let { id ->
+            workers.firstOrNull { it.cfg.id == id }?.let { w ->
+                w.deficitHold = false
+                w.deficitHoldCell = null
+            }
+        }
+        c.reporterHeld = false
+    }
+
+    /** 把当前单放掉、立刻接队首（排队的单不再重复走接单去抖） */
+    private fun finishDeficit() {
+        deficitCase = if (deficitQueue.isNotEmpty()) deficitQueue.removeAt(0) else null
+        deficitCase?.let { startDeficit(it) }
+    }
+
+    // ------------------------------------------------------------------
     // WP-3 · 规则 1：先囤积，再批量扫码出库
     // ------------------------------------------------------------------
 
@@ -1799,6 +2211,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         st.unscannedOut.remove(part)
         st.outParts.add(part)
         scanOutCount += 1
+        // Step 3：记下该站最近一次出库的实操人（班长平账时点名的「当事人」）
+        lastOutWorker[st.id] = w.cfg.id
         emitEvent(
             "scan_out", "station" to st.id, "worker" to w.cfg.id, "nfc" to owner,
             "serial" to sn, "item" to part.itemType, "defect" to part.defect,
@@ -2731,6 +3145,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             // 这一单已经派给班长当面对账了：别让工位上的操作工抢先自动消化，否则对账到场就无实物可补、
             // 反而会多打一次 spot_check -1（账面已经平了）。
             if (reconcileReserved(req.stationId, req.itemType)) continue
+            // Step 3 负库存单正占着这个 (站, 品类)：补扫留给派出去的现场人，别抢先自动消化
+            if (deficitReserved(req.stationId, req.itemType)) continue
             val st = stations.firstOrNull { it.id == req.stationId }
             if (st == null) { rescanQueue.remove(req); continue }
             val op = st.operator?.let { id -> workers.firstOrNull { it.cfg.id == id } }
@@ -2924,6 +3340,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         stepLostReviews(dtSec)         // C9：班长复核全厂 LOST（复活 or 确认丢失扣款）
         stepQaFlow()                   // 规则 7：次品送 ST10、妹红返修/报废
         stepRescanQueue()              // 规则 4：漏扫件现场补扫，负库存回正
+        stepDeficit()                  // Step 3：负库存闭环（补扫优先 → 班长平账 +1）
         stepReconcile(dtSec)           // 班长当面找当事人对账（DISHONESTY / PHANTOM 现场闭环）
         stepSpotChecks()               // 规则 4/5：班长点检核账 / 坐实空气件
         emitStationEvents()
@@ -3161,6 +3578,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         ) {
             w.exec = "reconciling"
         }
+        // Step 3：班长平账当口，被点名的当事人也显示 reconciling（停步 + 暂停手头动作）
+        if (w.deficitHold || (w === leadWorker &&
+                deficitCase?.let { it.phase == "talk" } == true)
+        ) {
+            w.exec = "reconciling"
+        }
         // WP-4 信息差：只有「按扳机失败」之后本人执行态才变成 WAITING_LABEL（看板端 scanner_offline 早就亮了）
         if (simSec < w.waitingLabelUntil) w.exec = "WAITING_LABEL"
     }
@@ -3173,6 +3596,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         if (w.reconciling) {
             val cell = w.reconcileCell ?: (w.x.toInt() to w.y.toInt())
             return Desired("work", cell, w.stationId, reconcileWorkerLine)
+        }
+
+        // 0.015 负库存闭环：班长平账时被点名的当事人原地停步配合核对（与上面的丢件对账分开）
+        if (w.deficitHold) {
+            val cell = w.deficitHoldCell ?: (w.x.toInt() to w.y.toInt())
+            return Desired("work", cell, w.stationId, "我看看账…")
         }
 
         // 0.02 班长正在对账：追击阶段跟着当事人实时位置走，面对面阶段原地不动
@@ -3302,6 +3731,9 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 "lost_review" -> "去复核丢件"
                 "spot_check" -> "去核账"
                 "qa_revive" -> "去收次品"
+                // Step 3 负库存闭环：现场补扫 / 班长找当事人平账
+                "deficit_rescan" -> "这批没入库，我补扫一下"
+                "deficit_settle" -> "这账对不上，过来对一下"
                 "crowd" -> w.crowdBubble ?: "凑热闹"
                 else -> null
             })
@@ -4288,6 +4720,11 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         sb.append(",\"lost_review_queue\":").append(lostReviewQueue.size)
         sb.append(",\"confirm_lost\":").append(confirmLostCount)
         sb.append(",\"lost_refund\":").append(lostRefundCount)
+        // Step 3：负库存闭环验收字段（只增不改）
+        sb.append(",\"deficit_rescan\":").append(deficitRescanCount)
+        sb.append(",\"deficit_settled\":").append(deficitSettledCount)
+        sb.append(",\"deficit_active\":").append(if (deficitCase != null) 1 else 0)
+        sb.append(",\"deficit_queue\":").append(deficitQueue.size)
         sb.append('}')
 
         if (slim) { sb.append("}"); return sb.toString() }
@@ -4361,6 +4798,43 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         return "{\"ok\":" + (r != null) + ",\"constructed\":true,\"serial\":\"${J.esc(serialNo)}\"," +
             "\"station\":\"$sid\",\"worker\":\"${J.esc(r?.workerId ?: "")}\"," +
             "\"worker_name\":\"${J.esc(r?.workerName ?: "")}\",\"amount\":" + J.n2(r?.amount ?: 0.0) + "}"
+    }
+
+    /**
+     * 验收构造（POST /control action=deficit_probe，`{"station":"ST07","item":"router_tested"}`）：
+     * 让 W01 立刻走**班长平账分支**（跳过补扫判定），验证 spot_check(delta=+1) 全链路。
+     * 正常节拍里由 [onKanbanAlert] 的 DISHONESTY 自动接单，这个口子只在后端还没落地时单独验。
+     */
+    fun debugDeficitProbe(stationId: String?, itemType: String?): String {
+        val st = stationId?.takeIf { it.isNotBlank() }?.let { id ->
+            stations.firstOrNull { it.id == id }
+        } ?: return "{\"ok\":false,\"why\":\"no_station\"}"
+        val type = itemType?.takeIf { it.isNotBlank() }
+            ?: st.cfg.requires.firstOrNull() ?: st.cfg.produces.firstOrNull()
+            ?: return "{\"ok\":false,\"why\":\"no_item_type\"}"
+        if (!(st.cfg.requires.contains(type) || st.cfg.produces.contains(type))) {
+            return "{\"ok\":false,\"why\":\"item_not_in_station\",\"station\":\"${st.id}\"}"
+        }
+        val lead = leadWorker ?: return "{\"ok\":false,\"why\":\"no_lead\"}"
+        // 同站同品类已有在途单：先让位（构造优先，别叠单）
+        deficitCase?.let { cur ->
+            if (cur.stationId != st.id || cur.itemType != type) abortDeficit(cur, "replaced_by_probe")
+        }
+        deficitQueue.removeAll { true }
+        deficitDebounce.remove("${st.id}/$type")
+        val c = DeficitCase(st.id, type, 1, simSec)
+        c.reporterId = reporterFor(st)
+        c.localInAtAccept = st.countIn(type)
+        deficitCase = c
+        deficitProbeCount += 1
+        emitEvent(
+            "deficit_probe_constructed", "station" to st.id, "item" to type,
+            "reporter" to c.reporterId, "by" to lead.cfg.id,
+        )
+        escalateDeficit(c, "probe")
+        return "{\"ok\":true,\"constructed\":true,\"station\":\"${st.id}\"," +
+            "\"item\":\"${J.esc(type)}\",\"reporter\":\"${J.esc(c.reporterId ?: "")}\"," +
+            "\"phase\":\"${c.phase}\",\"deficit_qty\":${c.deficitQty}}"
     }
 
     /**

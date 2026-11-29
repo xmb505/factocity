@@ -63,6 +63,10 @@ data class KanbanAlert(
     val msg: String?,
     val itemType: String? = null,
     val workerId: String? = null,
+    /** 契约 v1.7：仅 DISHONESTY 携带，当前亏空绝对值（= -min_in_seen）；其余告警为 null */
+    val deficitQty: Int? = null,
+    /** 契约 v1.7：仅 DISHONESTY 携带，本轮首次转负的 sim_unix；其余告警为 null */
+    val firstNegativeSimUnix: Long? = null,
 )
 
 /** scan/in 回执：`refund` 非空表示「已确认丢失的件又被下游扫中」，金额为负 = 把扣的工资补发回去。 */
@@ -195,7 +199,7 @@ class KanbanClient(
         return post("/api/v1/supervisor/revive", body) != null
     }
 
-    /** POST /api/v1/supervisor/spot_check（契约 §10，delta 固定 -1） */
+    /** POST /api/v1/supervisor/spot_check（契约 §10；v1.7 起 delta 为任意非零整数） */
     fun spotCheck(
         stationId: String,
         itemType: String,
@@ -203,10 +207,12 @@ class KanbanClient(
         accountableWorkerId: String,
         operatorId: String,
         simSec: Long,
+        /** -1 消死库存 / +1 平负账（负库存闭环用 +1） */
+        delta: Int = -1,
     ): Boolean {
         if (offline) return true
         val body = "{\"station_id\":\"${J.esc(stationId)}\",\"item_type\":\"${J.esc(itemType)}\"," +
-            "\"delta\":-1,\"accountable_worker_id\":\"${J.esc(accountableWorkerId)}\"," +
+            "\"delta\":$delta,\"accountable_worker_id\":\"${J.esc(accountableWorkerId)}\"," +
             "\"operator_id\":\"${J.esc(operatorId)}\",\"report\":\"${J.esc(report)}\"," +
             "\"sim_unix\":$simSec}"
         return post("/api/v1/supervisor/spot_check", body) != null
@@ -294,13 +300,18 @@ class KanbanClient(
                     // v1.3 结构化归因（缺失 / null 都按 null 处理，绝不做字符串兜底）
                     itemType = a["item_type"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() },
                     workerId = a["worker_id"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() },
+                    // v1.7 负库存去重字段（只有 DISHONESTY 带；缺失/ null 一律 null）
+                    deficitQty = a["deficit_qty"]?.takeIf { !it.isNull }?.asInt()?.takeIf { it > 0 },
+                    firstNegativeSimUnix = a["first_negative_sim_unix"]?.takeIf { !it.isNull }?.asLong(),
                 )
             )
         }
     }
 
     companion object {
-        const val TIMEOUT_MS = 300L
+        // 1000× 联机时每秒数十次同步 POST + 后端 SQLite 写锁，300ms 会把正常抖动误判成
+        // 「看板连不上」→ WAITING_LABEL 假离线。放宽到 2500ms；真断网仍由 clock 连续失败判定。
+        const val TIMEOUT_MS = 2500L
         private val MAPPER = ObjectMapper()
 
         /** 契约 §3：ITEMTYPE = item_type 全大写；非法字符替成下划线 */

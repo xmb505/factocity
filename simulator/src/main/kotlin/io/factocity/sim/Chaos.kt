@@ -182,6 +182,23 @@ object Chaos {
     /** 追击超时（模拟秒）：找不到人就放弃，别让班长满厂转一整天 */
     const val RECONCILE_CHASE_TIMEOUT_SEC = 180.0
 
+    // ---- Step 3：负库存闭环（补扫优先 → 班长平账 +1）------------------------
+    /** 同一 (工站, 品类) 300 模拟秒内不重复接单（后端已按 §7.3 去重，模拟器也别刷） */
+    const val DEFICIT_COOLDOWN_SEC = 300.0
+    /** 一单在处理时最多再排队 2 单 */
+    const val DEFICIT_QUEUE_MAX = 2
+    /** 现场补扫：派出去的人在多少模拟秒内走不到工站就转班长平账 */
+    const val DEFICIT_RESCAN_TIMEOUT_SEC = 240.0
+    /** 班长当面核对持续 3~4 模拟秒（谈完才调 spot_check） */
+    const val DEFICIT_TALK_MIN = 3.0
+    const val DEFICIT_TALK_MAX = 4.0
+    /** 从「转班长」到打完电话平账的兜底（走不到也放弃，别把班长钉死） */
+    const val DEFICIT_SETTLE_TIMEOUT_SEC = 300.0
+    /** 派补扫时找不到合格在岗人：等这么久还没人就直接转班长 */
+    const val DEFICIT_PICK_TIMEOUT_SEC = 60.0
+    /** 班长追上当事人的距离（格） */
+    const val DEFICIT_CATCH_DIST = 2.0
+
     // ---- C9：班长 W01 复核全厂 LOST -----------------------------------------
     /** 每 5 模拟秒拉一次 /kanban/state 的活跃告警（轮询用 simSec 计时，不按 tick 数） */
     const val LOST_POLL_SEC = 5.0
@@ -358,6 +375,48 @@ class ReconcileTask(
     var closeFrom: String? = null
     var leadLine = ""
     var workerLine = ""
+}
+
+/**
+ * Step 3：一条负库存闭环单（同一 `(station_id, item_type)` 同一时刻只有一单）。
+ *
+ * 数据源只认 `DISHONESTY` 告警的结构化字段（`station_id` / `item_type` / `deficit_qty`），
+ * 绝不从中文 msg 里抠。生命周期：
+ *
+ * 1. `rescan`：先查该站该品类有没有实物漏扫件（[SkippedPart]）。有 → 派该站**最近的合格在岗人**
+ *    走过去现场补扫（走已有 scan/in 补扫路径），补完账就回正/变浅 → 结束，不找班长。
+ * 2. `supervisor`：无实物可补，或补完仍负 → 派班长 W01 找到**当事人**（上次在该站出库的人）
+ *    面对面对账 3~4 模拟秒，然后 `spot_check(delta=+1)` 平负账 1 件。
+ *
+ * 与旧的「丢件复核 / 当面对账(-1)」状态机完全分开：DISHONESTY 只进这一条新链路。
+ */
+class DeficitCase(
+    val stationId: String,
+    val itemType: String,
+    /** 告警带的亏空绝对值（-in_buf）；没有该字段时按 1 计 */
+    val deficitQty: Int,
+    val createdAt: Double,
+) {
+    /** rescan / supervisor / talk / done */
+    var phase = "rescan"
+    /** 补扫派给谁（null = 还没找到合格在岗人） */
+    var rescanWorkerId: String? = null
+    /** 当事人：上次在该站出库的实操人（找不到时退回站长操作工 / W01） */
+    var reporterId: String? = null
+    /** 本单已经补扫成功的件数（每件后端 in_buf += 1，亏空相应变浅） */
+    var rescanned = 0
+    /** 本单补扫失败次数（同一件反复补不上就把线索移出队列，别无限重试） */
+    var failedRescans = 0
+    /** 接单时的本地账面（只留档，不参与判定） */
+    var localInAtAccept = 0
+    /** 派补扫 / 转班长 的时刻（-1 = 还没开始） */
+    var rescanAssignedAt = -1.0
+    var supervisorSince = -1.0
+    /** 班长追上当事人的时刻 / 面对面结束时刻 */
+    var caughtAt = -1.0
+    var talkUntil = 0.0
+    /** 当事人是否已被班长按住（防重复置位/清理） */
+    var reporterHeld = false
 }
 
 /**

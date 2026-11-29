@@ -334,17 +334,24 @@ fun main(args: Array<String>) {
                 val body = try { call.receiveText() } catch (_: Exception) { "" }
                 var action: String? = null
                 var value: JsonNode? = null
+                var stationArg: String? = null
+                var itemArg: String? = null
                 if (body.isNotBlank()) {
                     try {
                         val node = mapper.readTree(body)
                         action = node["action"]?.asText()
                         value = node["value"]
+                        // Step 3 验收构造（deficit_probe）读结构化参数，不塞进 value 字符串
+                        stationArg = node["station"]?.asText()
+                        itemArg = node["item"]?.asText()
                     } catch (_: Exception) {
                         // 退化为 query 参数
                     }
                 }
                 val q = call.request.queryParameters
                 if (action == null) action = q["action"]
+                if (stationArg == null) stationArg = q["station"]
+                if (itemArg == null) itemArg = q["item"]
                 if (value == null && q["value"] != null) {
                     value = mapper.readTree("\"" + q["value"] + "\"")
                 }
@@ -386,6 +393,16 @@ fun main(args: Array<String>) {
                     "lost_confirm_probe" -> {
                         call.respondText(
                             world.debugLostConfirmProbe(value?.asText()),
+                            ContentType.Application.Json,
+                        )
+                        return@post
+                    }
+                    // Step 3 验收构造：让 W01 立刻走「班长平账 +1」分支
+                    "deficit_probe" -> {
+                        call.respondText(
+                            world.debugDeficitProbe(
+                                stationArg ?: value?.asText(), itemArg,
+                            ),
                             ContentType.Application.Json,
                         )
                         return@post

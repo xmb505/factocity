@@ -366,17 +366,22 @@ class Database:
     def oldest_unrevealed_out_item(
         self, station_id: str, item_type: str
     ) -> Optional[Dict[str, Any]]:
-        """点检坐实空气件的候选：该站产出、该品类、仍活跃、尚未被揭发的最老一件。
+        """点检坐实空气件的候选：该品类、仍活跃、尚未被揭发的最老一件。
 
-        C10 之后出库不再写 ``is_phantom``，所以这里不按标记找，只看可解释条件：
-        ``origin_station`` 是该站、品类一致、``enable=1``（还没被下游归档/消耗，
-        空气件不可能真的走到下游）、``phantom_revealed=0``（只揭发一次），按 id
-        升序取最老的一件。
+        C10 之后出库不再写 ``is_phantom``，所以这里不按标记找，只看可解释条件。
+
+        **v1.7 修正**：不再要求 ``origin_station == 该站``。负库存发生在工站的
+        **输入**品类上，而该站根本不产出这个品类（`requires ∩ produces == ∅`），
+        带 origin 过滤会让候选恒为空、`spot_check(+1)` 永远揭不出 PHANTOM。
+        契约 §10 的原文是「该站该品类最老的一件」，没有 origin 约束。
+
+        取件顺序：本站在册件优先（``station_id`` 命中）→ 在途件（``in_transit``）
+        → 其它活跃件，同类内按 id 升序（最老优先）。
         """
         row = self.query_one(
-            "SELECT * FROM items WHERE item_type=? "
-            "AND COALESCE(NULLIF(origin_station_id, ''), origin_station)=? "
-            "AND enable=1 AND phantom_revealed=0 ORDER BY id ASC LIMIT 1",
+            "SELECT * FROM items WHERE item_type=? AND enable=1 AND phantom_revealed=0 "
+            "ORDER BY (CASE WHEN station_id=? THEN 0 ELSE 1 END), "
+            "         (CASE WHEN state='in_transit' THEN 0 ELSE 1 END), id ASC LIMIT 1",
             (item_type, station_id),
         )
         return row_to_item(row) if row else None
