@@ -53,7 +53,7 @@ ALERT_LEVELS = {
 
 # 内置默认工站表：config 缺失时降级使用
 DEFAULT_STATIONS = [
-    {"id": "ST01", "name": "来料仓", "kind": "warehouse", "in_cap": 99, "out_cap": 24,
+    {"id": "ST01", "name": "香霖堂批发市场", "kind": "warehouse", "in_cap": 99, "out_cap": 24,
      "requires": [], "produces": ["pcb", "shell_raw", "adapter", "box"]},
     {"id": "ST02", "name": "外壳注塑", "kind": "process", "in_cap": 8, "out_cap": 8,
      "requires": ["shell_raw"], "produces": ["shell"]},
@@ -71,7 +71,7 @@ DEFAULT_STATIONS = [
      "requires": ["router_kit", "box"], "produces": ["router_packed"]},
     {"id": "ST09", "name": "成品仓/OQC", "kind": "finished", "in_cap": 12, "out_cap": 99,
      "requires": ["router_packed"], "produces": []},
-    {"id": "ST10", "name": "返修/报废", "kind": "scrap", "in_cap": 4, "out_cap": 4,
+    {"id": "ST10", "name": "是非曲直厅", "kind": "scrap", "in_cap": 4, "out_cap": 4,
      "requires": [], "produces": []},
 ]
 
@@ -457,65 +457,64 @@ class Engine:
 
     # ------------------------------------------------------------ scan/out
     def scan_out(
-        self,
-        station_id: str,
-        worker_id: str,
-        nfc_id: str,
-        item_type: str,
-        sim_sec: int,
-        is_phantom: bool = False,
-        defect: bool = False,
-        defect_cause: Optional[str] = None,
+        self, station_id: str, worker_id: str, item_type: str, sim_unix: int
     ) -> dict:
+        """出库：C10 纯净度铁律，只认终端真实可知的 4 个字段。
+
+        空气件 / 隐蔽次品 / 借卡代扫在出库瞬间与正常件**完全一致**——照常发号、
+        照常按 BOM 扣料、照常写 ``out_buf``、照常计件。本方法不读任何上帝视角
+        标记：``PHANTOM`` 只能由班长 ``spot_check`` 按账面缺口坐实，``DEFECT``
+        只能由 ST10 ``qa_resolve`` 结案给出。
+        """
         st = self._station(station_id)
         if item_type not in st.produces:
             raise KanbanError(
                 f"item_type {item_type!r} 不在 {st.id} 的 produces 中", 400, field="item_type"
             )
-        sim = self._advance(sim_sec)
+        sim = self._advance(sim_unix)
         alerts: List[dict] = []
         with self.db.tx():
-            # 污染池：按 BOM 品类并集 + 操作人（phantom 也走同一公式，保持外观一致）
+            # 污染池：按 BOM 品类并集 + 操作人（空气件也走同一公式，保持外观一致）
             pool_groups = [self.db.pool_get(station_id, req) for req in st.requires]
             tainted_by = ordered_union(*pool_groups, [worker_id])
             serial = self.db.next_serial(self._prefix(item_type))
 
             consumed: List[dict] = []
-            if not is_phantom:
-                for req in st.requires:
-                    self.db.ledger_add(station_id, req, din=-1)
-                    consumed.append({"item_type": req, "qty": 1})
-                    after = self.db.ledger_in(station_id, req)
-                    if after < 0:
-                        alerts.append(
-                            self._alert(
-                                "DISHONESTY",
-                                f"{self._station_label(st.id)} 输入缓存 "
-                                f"{self._item_label(req)} 扣至 {after}"
-                                f"（操作人 {self._person_label(worker_id)}），"
-                                f"疑似漏扫入库/顺手抓料",
-                                sim,
-                                serial,
-                                st.id,
-                                item_type=req,
-                                worker_id=worker_id,
-                            )
-                        )
-                        self.db.add_audit(
-                            "negative_stock",
-                            {"station_id": station_id, "item_type": req, "after": after,
-                             "worker_id": worker_id, "serial_no": serial},
+            for req in st.requires:
+                self.db.ledger_add(station_id, req, din=-1)
+                consumed.append({"item_type": req, "qty": 1})
+                after = self.db.ledger_in(station_id, req)
+                if after < 0:
+                    alerts.append(
+                        self._alert(
+                            "DISHONESTY",
+                            f"{self._station_label(st.id)} 输入缓存 "
+                            f"{self._item_label(req)} 扣至 {after}"
+                            f"（操作人 {self._person_label(worker_id)}），"
+                            f"疑似漏扫入库/顺手抓料",
                             sim,
+                            serial,
+                            st.id,
+                            item_type=req,
+                            worker_id=worker_id,
                         )
-                    else:
-                        consumed_item = self.db.oldest_in_item(station_id, req)
-                        if consumed_item:
-                            self.db.update_item(
-                                consumed_item["serial_no"],
-                                state="consumed",
-                                updated_sim_sec=sim,
-                            )
+                    )
+                    self.db.add_audit(
+                        "negative_stock",
+                        {"station_id": station_id, "item_type": req, "after": after,
+                         "worker_id": worker_id, "serial_no": serial},
+                        sim,
+                    )
+                else:
+                    consumed_item = self.db.oldest_in_item(station_id, req)
+                    if consumed_item:
+                        self.db.update_item(
+                            consumed_item["serial_no"],
+                            state="consumed",
+                            updated_sim_sec=sim,
+                        )
 
+            # 一视同仁落库：不写 is_phantom / defect / defect_cause / nfc_id
             self.db.insert_item(
                 serial_no=serial,
                 station_id=station_id,
@@ -523,8 +522,6 @@ class Engine:
                 state="in_transit",
                 enable=1,
                 taint=tainted_by,
-                defect=1 if defect else 0,
-                defect_cause=defect_cause,
                 repair_count=0,
                 created_sim_sec=sim,
                 updated_sim_sec=sim,
@@ -532,8 +529,6 @@ class Engine:
                 origin_station_id=station_id,
                 producer_worker_id=worker_id,
                 owner_id=worker_id,
-                nfc_id=nfc_id,
-                is_phantom=1 if is_phantom else 0,
                 stagnant_sec=0,
                 stagnant_mark_sim_sec=sim,
             )
@@ -541,26 +536,24 @@ class Engine:
             self.db.add_audit(
                 "scan_out",
                 {"serial_no": serial, "station_id": station_id, "worker_id": worker_id,
-                 "nfc_id": nfc_id, "item_type": item_type, "phantom": bool(is_phantom),
-                 "tainted_by": tainted_by},
+                 "item_type": item_type, "tainted_by": tainted_by},
                 sim,
             )
 
             # 某品类输入缓存归零 → 清空该品类污染池
-            if not is_phantom:
-                for req in st.requires:
-                    if self.db.ledger_in(station_id, req) <= 0:
-                        cleared = self.db.pool_get(station_id, req)
-                        if cleared:
-                            self.db.pool_clear(station_id, req, sim)
-                            self.db.add_audit(
-                                "taint_clear",
-                                {"station_id": station_id, "item_type": req,
-                                 "cleared": cleared},
-                                sim,
-                            )
+            for req in st.requires:
+                if self.db.ledger_in(station_id, req) <= 0:
+                    cleared = self.db.pool_get(station_id, req)
+                    if cleared:
+                        self.db.pool_clear(station_id, req, sim)
+                        self.db.add_audit(
+                            "taint_clear",
+                            {"station_id": station_id, "item_type": req,
+                             "cleared": cleared},
+                            sim,
+                        )
 
-            alerts.extend(self._hse_alerts(station_id, worker_id, nfc_id, sim, serial))
+            alerts.extend(self._hse_alerts(station_id, worker_id, sim, serial))
             in_buf = self._in_buf(station_id, st.requires, self.db)
             self.version += 1
             return {
@@ -569,8 +562,8 @@ class Engine:
                 "station_id": station_id,
                 "worker_id": worker_id,
                 "item_type": item_type,
+                "sim_unix": sim,
                 "sim_sec": sim,
-                "phantom": bool(is_phantom),
                 "consumed": consumed,
                 "in_buf": in_buf,
                 "out_buf": {item_type: self.db.ledger_for_station(station_id)
@@ -580,32 +573,19 @@ class Engine:
             }
 
     def _hse_alerts(
-        self, station_id: str, worker_id: str, nfc_id: str, sim_sec: int, serial: str
+        self, station_id: str, worker_id: str, sim_sec: int, serial: str
     ) -> List[dict]:
-        """契约 §2.1/§7.3：借卡代扫、无证操作，每次 scan/out 独立判定。
+        """契约 §2.1/§7.3：无证操作，每次 scan/out 独立判定。
 
-        结构化 ``worker_id`` 一律记**实操人**（``worker_id``）；刷卡人 ``nfc_id``
-        只保留在 msg 与审计里，避免下游把刷卡人误认成责任人。
+        ``worker_id`` 是上报的牌主（现实终端只读得到刷上去的工牌，牌主即唯一可知的
+        实操人），结构化 ``worker_id`` 就记他，``item_type`` 恒为 ``null``。
+
+        **借卡代扫不在看板侧判定**：``nfc_id`` 与 ``worker_id`` 在现实里永远同源
+        （借卡时代扫者对外就是牌主），再拿两者做差判「借卡」是上帝视角泄露。
+        这类行为由物理世界的安全员 W02 肉眼抓，或靠「同一张牌短时间跨站分身」
+        这类真实终端可观测的信号。
         """
         alerts: List[dict] = []
-        if nfc_id and nfc_id != worker_id:
-            alerts.append(
-                self._alert(
-                    "HSE",
-                    f"借卡代扫：刷卡 {self._person_label(nfc_id)}，"
-                    f"实操 {self._person_label(worker_id)}",
-                    sim_sec,
-                    serial,
-                    station_id,
-                    worker_id=worker_id,
-                )
-            )
-            self.db.add_audit(
-                "hse",
-                {"station_id": station_id, "worker_id": worker_id, "nfc_id": nfc_id,
-                 "rule": "borrowed_card"},
-                sim_sec,
-            )
         if station_id not in self.config.certified(worker_id):
             alerts.append(
                 self._alert(
@@ -985,7 +965,13 @@ class Engine:
                 sim,
             )
             alerts: List[dict] = []
-            phantom = self.db.unrevealed_phantom(station_id, item_type)
+            # C10：PHANTOM 的唯一来源。出库不再写任何空气件标记，只能靠账实矛盾
+            # 反推：点检 -1 后账面出现缺口（after < 0），说明该站该品类有一件产出
+            # 没有物料基础 → 按缺口坐实该站该品类「最老的、仍未揭发的活件」。
+            # 坐实前空气件与真件完全不可见；phantom_revealed=1 保证同一件只揭发一次。
+            phantom = None
+            if after < 0:
+                phantom = self.db.oldest_unrevealed_out_item(station_id, item_type)
             if phantom is not None:
                 self.db.update_item(
                     phantom["serial_no"],
@@ -1007,6 +993,7 @@ class Engine:
                 self.db.add_audit(
                     "phantom_detected",
                     {"serial_no": phantom["serial_no"], "station_id": station_id,
+                     "item_type": item_type, "gap": -after,
                      "accountable_worker_id": accountable},
                     sim,
                 )
@@ -1274,7 +1261,8 @@ class Engine:
             "origin_station_id": item.get("origin_station_id") or item.get("origin_station"),
             "producer_worker_id": item.get("producer_worker_id") or item.get("owner_id"),
             "current_station_id": item.get("station_id"),
-            "phantom": item["is_phantom"],
+            # 出库瞬间恒为 False；只有班长点检坐实（phantom_revealed=1）后才为 True
+            "phantom": bool(item["is_phantom"] or item["phantom_revealed"]),
             "enable": item["enable"],
             "repair_count": int(item["repair_count"]),
             "defect": item["defect"],

@@ -44,26 +44,34 @@ warning 并降级为内置默认值（10 工站 / 8 名关键角色）。数据�
 
 ## 规则实现要点
 
-- **发号**：`<ITEM_TYPE大写>_<8位大写十六进制>`，**全局自增不分品类**（契约 §3），
-  phantom 同样占号。
+- **发号**：`<ITEM_TYPE大写>_<8位大写十六进制>`，**全局自增不分品类**（契约 §3）；
+  C10 之后空气件也照常占号。
 - **BOM 扣料**：按工站 `requires` 每件各扣 1，允许扣负 → `DISHONESTY`（error）；
   扣负时不再消费具体工件行（实物本就没扫进来）。
 - **污染池**：按 `(station_id, item_type)` 维护；出库污染名单 = 被消耗品类池并集 +
   操作人；入库并入搬运人；该品类输入缓存归零即清空该品类池。
-- **幽灵件**：不扣料、计件照算、**不即时告警**；靠丢件或班长点检揭发（`PHANTOM` error）。
+- **空气件（C10）**：出库 API 只收 `station_id / worker_id / item_type / sim_unix`，
+  不传也不认 `nfc_id / is_phantom / defect / defect_cause`；空气件照常占号、照常按
+  BOM 扣料、照常计件、**不即时告警**，出库瞬间与真件完全一致；只能靠班长点检
+  按账面缺口坐实（`PHANTOM` error，标记 `phantom_revealed=1`，同一件只揭发一次）。
 - **丢件**：仅当上一拍与这一拍都 `line_active=true` 时才按 clock 间隔累加滞留，≥ 工站
   `lost_timeout_sec` 判 `LOST`（warn）；单次跨度超过 3600s 视为跳时防呆（只重置基准）。
   停线期间计时冻结、不新报 LOST；复工时在途件滞留清零、计时从当前 `sim_unix` 重新起算。
   复活 3 次升级（error），再丢 → 升级管理层（error）。
-- **HSE**：每次 `scan/out` 独立判定——`nfc_id != worker_id`（借卡代扫）与
-  `worker_id ∉ certified_stations`（无证操作）可同时出两条 `HSE`（warn）。
+- **HSE**：每次 `scan/out` 只按**上报牌主**判定 `worker_id ∉ certified_stations`
+  （无证操作，warn）。**借卡代扫不在看板侧判定**：现实终端只读得到刷上去的工牌，
+  牌主即唯一可知的实操人（借卡时代扫者对外就是牌主），拿 `nfc_id != worker_id`
+  判「借卡」属于上帝视角泄露；此类行为由安全员 W02 肉眼抓，或靠「同一张牌短时间
+  跨站分身」等真实终端可观测信号。新件不再写 `nfc_id`（列保留兼容历史数据，可为空）。
+- **次品**：出库不写任何缺陷标记；`DEFECT` 唯一来源是 ST10 `qa_resolve` 结案。
 - **质检**：repaired → `repair_count+1`、`修复xN`、进 ST09 输入缓存；scrapped → 终态
   `enable=0`。定责口径以 `docs/Human/对于逻辑问题的回应.txt` Q3 为准：
   `labor`（隐蔽来料损坏、工人已付出劳动）**不扣工资**、不出申诉单，文案转「向供应商索赔」；
   `skill`（技术/分心疏忽致损）扣 `qa_scrap_fine`（默认 100 元）并生成申诉单
   （`appeal.status="pending"`，工人可继续找班组长上诉）。
 - **点检**：`delta` 固定 -1，落 `spot_check` + `deduction` 审计，责任人缺省 `W01`；
-  若该站该品类有未揭发的幽灵件则坐实并出 `PHANTOM`。
+  扣后账面出现缺口（`in_buf < 0`）时，取该站该品类「最老的、仍未揭发的活件」坐实为
+  空气件并出 `PHANTOM`（无缺口不乱扣帽子）。
 - **金额**：`factory.json` 的 `money.spot_check_fine` / `money.qa_scrap_fine` 优先，
   缺省 50 / 100（契约只要求字段存在，费率后端自定）。
 - **告警正文**：新产生的 `msg` 用中文站名（`ST07` → 装电源/配件）、员工姓名
@@ -88,7 +96,7 @@ warning 并降级为内置默认值（10 工站 / 8 名关键角色）。数据�
 | --- | --- | --- |
 | `DISHONESTY` | 被扣到负的物料码 | 操作人（QA 复活场景为 `operator_id`） |
 | `PHANTOM` | 该件物料码 | 刷码人 |
-| `HSE` | `null` | **实操人**（`worker_id`；刷卡人 `nfc_id` 只留在 `msg`/审计） |
+| `HSE` | `null` | **上报牌主**（`worker_id`，即唯一可知的实操人；`msg` 无刷卡人对照） |
 | `DEFECT` | 物料码 | 责任产出人（定责对象，未知时回退班组长） |
 | `WRONG_MATERIAL` | 实际扣减的物料码 | 操作人 |
 | `LOST` | `null` | `null`（暂无法可靠归因，不硬造） |

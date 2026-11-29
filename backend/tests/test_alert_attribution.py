@@ -28,13 +28,15 @@ def clock(client, sim_sec: int, line_active: bool = True):
 
 
 def scan_out(client, station, worker, item_type, sim_sec, nfc=None, **kw):
+    """C10：出库只发 4 个真实可知字段；nfc / **kw 是外部多传的上帝视角字段。"""
     payload = {
         "station_id": station,
         "worker_id": worker,
-        "nfc_id": worker if nfc is None else nfc,
         "item_type": item_type,
         "sim_sec": sim_sec,
     }
+    if nfc is not None:
+        payload["nfc_id"] = nfc
     payload.update(kw)
     r = client.post(f"{API}/scan/out", json=payload)
     assert r.status_code == 200, r.text
@@ -96,22 +98,36 @@ def test_dishonesty_alert_carries_item_type_and_operator(client):
     assert stored["msg"] == alert["msg"]
 
 
-def test_hse_worker_id_is_operator_not_card_swiper(client):
+def test_hse_worker_id_is_reported_badge_holder(client):
+    """牌主即唯一可知的实操人：结构化 worker_id 就是上报的 worker_id。"""
     feed(client)
     r = scan_out(client, "ST02", "W19", "shell", 1, nfc="W17")
     hse = [a for a in r["alerts"] if a["code"] == "HSE"]
-    assert len(hse) == 2  # 借卡代扫 + 无证操作
-    for alert in hse:
-        assert alert["worker_id"] == "W19", alert  # 实操人，不是刷卡人 W17
-        assert alert["item_type"] is None  # HSE 不归因到物料
-    borrowed = only(hse, "HSE")
-    assert "借卡代扫" in borrowed["msg"]
-    assert "刷卡 橙" in borrowed["msg"] and "实操 因幡帝" in borrowed["msg"]
+    assert len(hse) == 1  # 只剩无证操作（W19 未获 ST02 资质）
+    alert = hse[0]
+    assert alert["worker_id"] == "W19"
+    assert alert["item_type"] is None  # HSE 不归因到物料
+    assert "无证操作" in alert["msg"] and "因幡帝" in alert["msg"]
+    # 不再有「刷卡 X，实操 Y」的双人对照
+    assert "刷卡" not in alert["msg"] and "橙" not in alert["msg"]
 
     stored = state_alerts(client, "HSE")
-    assert len(stored) == 2
+    assert len(stored) == 1
     assert {a["worker_id"] for a in stored} == {"W19"}
     assert "W17" not in {a["worker_id"] for a in stored}
+
+
+def test_scan_with_mismatched_nfc_does_not_alert_borrow_card(client):
+    """nfc_id != worker_id 是上帝视角：看板不得据此判「借卡/代扫」。"""
+    feed(client)
+    # W12 有 ST02 资质（芙兰朵露），牌却是 W17 的橙 → 唯一差异是 nfc_id
+    r = scan_out(client, "ST02", "W12", "shell", 1, nfc="W17")
+    assert not [a for a in r["alerts"] if a["code"] == "HSE"], r["alerts"]
+    msgs = " ".join(a["msg"] for a in r["alerts"])
+    assert "借卡" not in msgs and "代扫" not in msgs
+    # 落库/状态帧里同样没有借卡语义的 HSE
+    hse = state_alerts(client, "HSE")
+    assert not [a for a in hse if "借卡" in a["msg"] or "代扫" in a["msg"]], hse
 
 
 def test_lost_alert_leaves_attribution_null(client):
@@ -130,8 +146,9 @@ def test_lost_alert_leaves_attribution_null(client):
 
 
 def test_phantom_alert_attributes_scanned_item_and_swiper(client):
+    """C10：出库零标记，PHANTOM 由点检按缺口坐实，结构化字段仍归因到件与刷码人。"""
     feed(client)
-    phantom = scan_out(client, "ST02", "W19", "shell", 1, is_phantom=True)
+    phantom = scan_out(client, "ST02", "W19", "shell", 1)  # 与真件完全一致的普通扫码
     body = client.post(
         f"{API}/supervisor/spot_check",
         json={"station_id": "ST02", "item_type": "shell", "delta": -1,
@@ -145,7 +162,7 @@ def test_phantom_alert_attributes_scanned_item_and_swiper(client):
 
 
 def test_wrong_material_and_qa_dishonesty_carry_deducted_type_and_operator(client):
-    serial = scan_out(client, "ST02", "W12", "shell", 1, defect=True)["serial_no"]
+    serial = scan_out(client, "ST02", "W12", "shell", 1)["serial_no"]
     body = client.post(
         f"{API}/supervisor/revive",
         json={"serial_no": serial, "mode": "qa", "from_station": "ST02",
@@ -163,7 +180,7 @@ def test_wrong_material_and_qa_dishonesty_carry_deducted_type_and_operator(clien
 
 def test_defect_alert_attributes_item_and_responsible_producer(client):
     feed(client)
-    serial = scan_out(client, "ST02", "W12", "shell", 1, defect=True)["serial_no"]
+    serial = scan_out(client, "ST02", "W12", "shell", 1)["serial_no"]
     client.post(
         f"{API}/supervisor/revive",
         json={"serial_no": serial, "mode": "qa", "from_station": "ST02",

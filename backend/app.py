@@ -58,16 +58,22 @@ class ClockIn(BaseModel):
 
 
 class ScanOutIn(BaseModel):
+    """C10 纯净度铁律：出库只带真实扫码枪终端能读到的 4 个字段。
+
+    ``station_id`` / ``worker_id``（刷上去那张牌的主人，看板唯一可知的操作人）/
+    ``item_type`` / ``sim_unix``。
+
+    ``nfc_id``（双身份）、``is_phantom``（自爆空气件）、``defect`` /
+    ``defect_cause``（自爆隐蔽次品）都是上帝视角，契约 §7.1 已删除；外部多传
+    这些字段按契约 §0.8「未知字段忽略」处理——不报错、不存、不生效。
+    """
+
     station_id: str = Field(..., min_length=1)
     worker_id: str = Field(..., min_length=1)
-    nfc_id: str
     item_type: str = Field(..., min_length=1)
     sim_unix: Optional[int] = Field(None, ge=0)
+    # 契约 v1 兼容别名：老模拟器仍只发 sim_sec；与 sim_unix 同值时以 sim_unix 为准
     sim_sec: Optional[int] = Field(None, ge=0)
-    is_phantom: bool = False
-    # 可选扩展：次品标记（施工图 WP-3 需要，缺省不改变冻结字段行为）
-    defect: bool = False
-    defect_cause: Optional[str] = None
 
 
 class ScanInIn(BaseModel):
@@ -243,12 +249,8 @@ def create_app(
         return engine.scan_out(
             body.station_id,
             body.worker_id,
-            body.nfc_id,
             body.item_type,
             resolve_sim(body.sim_unix, body.sim_sec),
-            is_phantom=body.is_phantom,
-            defect=body.defect,
-            defect_cause=body.defect_cause,
         )
 
     @app.post(f"{API_PREFIX}/scan/in")

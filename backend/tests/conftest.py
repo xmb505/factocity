@@ -22,7 +22,7 @@ FACTORY = {
     "stations": [
         {
             "id": "ST01",
-            "name": "来料仓",
+            "name": "香霖堂批发市场",
             "kind": "warehouse",
             "in_cap": 99,
             "out_cap": 99,
@@ -66,7 +66,7 @@ FACTORY = {
         },
         {
             "id": "ST10",
-            "name": "返修/报废",
+            "name": "是非曲直厅",
             "kind": "scrap",
             "in_cap": 4,
             "out_cap": 4,

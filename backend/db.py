@@ -332,11 +332,21 @@ class Database:
         )
         return row_to_item(row) if row else None
 
-    def unrevealed_phantom(self, station_id: str, item_type: str) -> Optional[Dict[str, Any]]:
+    def oldest_unrevealed_out_item(
+        self, station_id: str, item_type: str
+    ) -> Optional[Dict[str, Any]]:
+        """点检坐实空气件的候选：该站产出、该品类、仍活跃、尚未被揭发的最老一件。
+
+        C10 之后出库不再写 ``is_phantom``，所以这里不按标记找，只看可解释条件：
+        ``origin_station`` 是该站、品类一致、``enable=1``（还没被下游归档/消耗，
+        空气件不可能真的走到下游）、``phantom_revealed=0``（只揭发一次），按 id
+        升序取最老的一件。
+        """
         row = self.query_one(
-            "SELECT * FROM items WHERE station_id=? AND item_type=? AND is_phantom=1 "
-            "AND phantom_revealed=0 ORDER BY id DESC LIMIT 1",
-            (station_id, item_type),
+            "SELECT * FROM items WHERE item_type=? "
+            "AND COALESCE(NULLIF(origin_station_id, ''), origin_station)=? "
+            "AND enable=1 AND phantom_revealed=0 ORDER BY id ASC LIMIT 1",
+            (item_type, station_id),
         )
         return row_to_item(row) if row else None
 
@@ -567,8 +577,9 @@ class Database:
         return int(row["n"]) if row else 0
 
     def stats_phantom_detected_total(self) -> int:
+        # 出库不再写 is_phantom；空气件只有被班长点检坐实后才 phantom_revealed=1
         row = self.query_one(
-            "SELECT COUNT(*) AS n FROM items WHERE is_phantom=1 AND phantom_revealed=1"
+            "SELECT COUNT(*) AS n FROM items WHERE phantom_revealed=1"
         )
         return int(row["n"]) if row else 0
 

@@ -27,13 +27,15 @@ def clock(client, sim_sec: int, line_active: bool = True):
 
 
 def scan_out(client, station, worker, item_type, sim_sec, nfc=None, **kw):
+    """C10：出库只发 4 个真实可知字段；nfc / **kw 是「多传的上帝视角字段」，必须被忽略。"""
     payload = {
         "station_id": station,
         "worker_id": worker,
-        "nfc_id": worker if nfc is None else nfc,
         "item_type": item_type,
         "sim_sec": sim_sec,
     }
+    if nfc is not None:
+        payload["nfc_id"] = nfc
     payload.update(kw)
     r = client.post(f"{API}/scan/out", json=payload)
     assert r.status_code == 200, r.text
@@ -100,9 +102,12 @@ def detail(client, serial_no):
 
 
 def make_qa_defect(client, sim):
-    """ST02 造一个次品 → 班长送 ST10 质检，返回工件号。"""
+    """ST02 造一个次品 → 班长送 ST10 质检，返回工件号。
+
+    C10：出库不再能自爆次品（不传 defect），次品身份只能靠 ST10 质检结案认定。
+    """
     feed(client, sim_sec=sim)
-    made = scan_out(client, "ST02", "W12", "shell", sim, defect=True)
+    made = scan_out(client, "ST02", "W12", "shell", sim)
     r = client.post(
         f"{API}/supervisor/revive",
         json={"serial_no": made["serial_no"], "mode": "qa",
@@ -143,7 +148,9 @@ def test_scan_out_deducts_bom_and_global_serial(client):
     # 契约 §3：全局递增，第 2 个号是 SHELL_00000002
     assert r["serial_no"] == "SHELL_00000002"
     assert SERIAL_RE.fullmatch(r["serial_no"])
-    assert r["ok"] is True and r["phantom"] is False
+    assert r["ok"] is True
+    # C10：出库响应不再有 phantom 之类的上帝视角字段（契约 §7.4 也没有）
+    assert "phantom" not in r
     assert r["consumed"] == [{"item_type": "shell_raw", "qty": 1}]
     assert r["in_buf"]["shell_raw"] == 0
     assert r["out_buf"] == {"shell": 1}
@@ -157,7 +164,7 @@ def test_scan_out_deducts_bom_and_global_serial(client):
 def test_scan_out_rejects_bad_type_station_and_missing_field(client):
     bad_type = client.post(
         f"{API}/scan/out",
-        json={"station_id": "ST02", "worker_id": "W12", "nfc_id": "W12",
+        json={"station_id": "ST02", "worker_id": "W12",
               "item_type": "pcb", "sim_sec": 0},
     )
     assert bad_type.status_code == 400
@@ -166,20 +173,28 @@ def test_scan_out_rejects_bad_type_station_and_missing_field(client):
 
     bad_station = client.post(
         f"{API}/scan/out",
-        json={"station_id": "ST99", "worker_id": "W12", "nfc_id": "W12",
+        json={"station_id": "ST99", "worker_id": "W12",
               "item_type": "shell", "sim_sec": 0},
     )
     assert bad_station.status_code == 404
     assert error_of(bad_station)["code"] == "NOT_FOUND"
 
+    # C10：nfc_id 已不是必填字段；缺的只能是 4 个真实字段之一
     missing = client.post(
         f"{API}/scan/out",
-        json={"station_id": "ST02", "worker_id": "W12", "item_type": "shell",
-              "sim_sec": 0},
+        json={"station_id": "ST02", "item_type": "shell", "sim_sec": 0},
     )
     assert missing.status_code == 400
     assert error_of(missing)["code"] == "INVALID_PARAM"
-    assert error_of(missing)["field"] == "nfc_id"
+    assert error_of(missing)["field"] == "worker_id"
+
+    # 时钟字段仍必填（sim_unix 主字段 / sim_sec 兼容别名都给不出 → 400）
+    no_clock = client.post(
+        f"{API}/scan/out",
+        json={"station_id": "ST02", "worker_id": "W12", "item_type": "shell"},
+    )
+    assert no_clock.status_code == 400
+    assert error_of(no_clock)["field"] == "sim_unix"
 
 
 def test_negative_inventory_triggers_dishonesty(client):
@@ -198,17 +213,28 @@ def test_negative_inventory_triggers_dishonesty(client):
     assert r["in_buf"]["shell_raw"] == -1
 
 
-def test_phantom_takes_serial_no_material_no_immediate_alert(client):
+def test_air_item_scan_is_uniform_and_invisible_before_spot_check(client):
+    """C10：空气件在出库瞬间与真件完全一致——照常扣料、占号、计件，且不即时告警。
+
+    改写自旧的 ``test_phantom_takes_serial_no_material_no_immediate_alert``：
+    旧实现靠 ``is_phantom=True`` 走「不扣料 + 打标记」的分支（自爆），现在出库
+    API 收不到这个标记，只能表现为一次普通的 4 字段扫码。
+    """
     feed(client)
     feed(client, sim_sec=0)
+    # 即使外部硬塞 is_phantom，也必须按正常件处理（忽略上帝视角字段）
     r = scan_out(client, "ST02", "W19", "shell", sim_sec=2, is_phantom=True)
-    assert r["phantom"] is True
-    assert r["consumed"] == []
-    assert r["in_buf"]["shell_raw"] == 2  # 不扣料
-    assert "PHANTOM" not in codes(r["alerts"])  # 契约 §7.3.5：不即时告警
-    assert {"HSE"} == set(codes(r["alerts"]))
+    assert "phantom" not in r
+    assert r["consumed"] == [{"item_type": "shell_raw", "qty": 1}]  # 照常扣料
+    assert r["in_buf"]["shell_raw"] == 1
+    assert r["out_buf"] == {"shell": 1}
+    assert "PHANTOM" not in codes(r["alerts"])  # 契约 §7.3.5：出库不即时告警
+    assert {"HSE"} == set(codes(r["alerts"]))   # 只剩 W19 无证操作
     it = detail(client, r["serial_no"])
-    assert it["phantom"] is True and it["enable"] == 1
+    assert it["phantom"] is False and it["enable"] == 1  # 出库瞬间不可见
+    assert it["defect"] is False
+    # 全站台账里也没有任何 PHANTOM 告警
+    assert [a for a in state(client)["alerts"] if a["code"] == "PHANTOM"] == []
 
 
 def test_scan_in_archives_upstream_and_keeps_short_buffer(client):
@@ -320,8 +346,10 @@ def test_revive_three_times_escalates_and_relost_is_error(client):
 
 
 def test_spot_check_detects_phantom_and_deducts(client):
-    feed(client)
-    phantom = scan_out(client, "ST02", "W19", "shell", 1, is_phantom=True)
+    """C10：空气件不带任何标记，靠「点检 -1 → 账面缺口」坐实。"""
+    feed(client)                                   # ST02 入壳 1 件
+    phantom = scan_out(client, "ST02", "W19", "shell", 1)  # 照常扣料，无人看得出是空气件
+    assert detail(client, phantom["serial_no"])["phantom"] is False
 
     body = client.post(
         f"{API}/supervisor/spot_check",
@@ -360,9 +388,138 @@ def test_spot_check_detects_phantom_and_deducts(client):
     assert error_of(empty_report)["field"] == "report"
 
 
+def test_scan_out_ignores_extra_god_fields(client):
+    """C10：出库多塞 nfc_id / is_phantom / defect / defect_cause 一律忽略（400？否，忽略）。
+
+    契约 §0.8「未知字段必须忽略」：不报错、不落库、不影响账。这里把「忽略」这一
+    口径测死——响应 200、照常扣料发号、件上没有任何空气件/次品痕迹。
+    """
+    feed(client)
+    r = client.post(
+        f"{API}/scan/out",
+        json={
+            "station_id": "ST02",
+            "worker_id": "W12",
+            "item_type": "shell",
+            "sim_unix": 1,
+            # 以下全是上帝视角字段，必须被丢弃
+            "nfc_id": "W17-别人的牌",
+            "is_phantom": True,
+            "defect": True,
+            "defect_cause": "隐蔽来料缺陷",
+        },
+    )
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert SERIAL_RE.fullmatch(res["serial_no"])
+    assert "phantom" not in res and "defect" not in res
+    # 一视同仁：照常按 BOM 扣料、照常计件
+    assert res["consumed"] == [{"item_type": "shell_raw", "qty": 1}]
+    assert res["in_buf"]["shell_raw"] == 0
+    assert res["out_buf"] == {"shell": 1}
+
+    it = detail(client, res["serial_no"])
+    assert it["phantom"] is False
+    assert it["defect"] is False
+    assert it["defect_cause"] is None
+    # 出库不产生 PHANTOM / DEFECT 告警
+    assert [a for a in state(client)["alerts"]
+            if a["code"] in ("PHANTOM", "DEFECT")] == []
+    # is_phantom 未被写进库，件也没被当成空气件
+    assert state(client)["stats"]["phantom_detected_total"] == 0
+
+
+def test_piece_without_phantom_flag_can_be_revealed_by_spot_check(client):
+    """C10：出库侧零标记，班长点检仍能按缺口坐实空气件（且只坐实最老的一件）。"""
+    feed(client)                                     # in_buf shell_raw = 1
+    feed(client)                                     # in_buf shell_raw = 2
+    older = scan_out(client, "ST02", "W12", "shell", 1)
+    newer = scan_out(client, "ST02", "W19", "shell", 2)
+    assert older["in_buf"]["shell_raw"] == 1
+    assert newer["in_buf"]["shell_raw"] == 0
+    for serial in (older["serial_no"], newer["serial_no"]):
+        assert detail(client, serial)["phantom"] is False   # 点检前完全不可见
+
+    body = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell", "delta": -1,
+              "report": "账实不符，实物少 1 件，查为空气码", "sim_sec": 3},
+    )
+    assert body.status_code == 200, body.text
+    res = body.json()
+    assert res["in_buf"] == {"shell": -1}            # 缺口来自账面扣成负值
+    assert res["phantom_detected"] is True
+    picked = [a for a in res["alerts"] if a["code"] == "PHANTOM"][0]
+    assert picked["serial_no"] == older["serial_no"]  # 最老的未解释件
+    assert picked["item_type"] == "shell" and picked["worker_id"] == "W12"
+    revealed = detail(client, older["serial_no"])
+    assert revealed["phantom"] is True and revealed["state"] == "in_transit"
+    assert detail(client, newer["serial_no"])["phantom"] is False  # 其它件不受牵连
+
+    # 第二件只在第二次缺口时才被坐实，同一件不会重复揭发
+    again = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell", "delta": -1,
+              "report": "再核一遍，仍差 1 件", "sim_sec": 4},
+    )
+    assert again.status_code == 200, again.text
+    second = [a for a in again.json()["alerts"] if a["code"] == "PHANTOM"]
+    assert second and second[0]["serial_no"] == newer["serial_no"]
+    assert state(client)["stats"]["phantom_detected_total"] == 2
+
+    # 账面扣完仍 ≥ 0（没有缺口）时不许乱扣空气件帽子
+    feed(client)
+    feed(client)                                     # shell_raw 回到 2 件
+    body = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell_raw", "delta": -1,
+              "report": "壳毛坯点检，账面本来够", "sim_sec": 6},
+    )
+    assert body.status_code == 200, body.text
+    assert body.json()["in_buf"] == {"shell_raw": 1}
+    assert body.json()["phantom_detected"] is False
+    assert [a for a in body.json()["alerts"] if a["code"] == "PHANTOM"] == []
+    assert state(client)["stats"]["phantom_detected_total"] == 2
+
+
+def test_defect_only_from_qa_resolve(client):
+    """C10：DEFECT 唯一来源是 ST10 qa_resolve 结案，出库塞 defect 也不认。"""
+    feed(client)
+    made = scan_out(client, "ST02", "W12", "shell", 1, defect=True,
+                    defect_cause="隐蔽来料缺陷")
+    serial = made["serial_no"]
+    assert "DEFECT" not in codes(made["alerts"])
+    it = detail(client, serial)
+    assert it["defect"] is False and it["defect_cause"] is None
+    assert [a for a in state(client)["alerts"] if a["code"] == "DEFECT"] == []
+
+    # 送 ST10 质检 → 报废结案，此刻才出现 DEFECT
+    r = client.post(
+        f"{API}/supervisor/revive",
+        json={"serial_no": serial, "mode": "qa", "from_station": "ST02",
+              "operator_id": "W01", "sim_sec": 2},
+    )
+    assert r.status_code == 200, r.text
+    assert [a for a in state(client)["alerts"] if a["code"] == "DEFECT"] == []
+
+    body = client.post(
+        f"{API}/qa/resolve",
+        json={"serial_no": serial, "result": "scrapped", "fault_type": "skill",
+              "sim_sec": 3},
+    )
+    assert body.status_code == 200, body.text
+    defect_alerts = [a for a in body.json()["alerts"] if a["code"] == "DEFECT"]
+    assert len(defect_alerts) == 1
+    assert defect_alerts[0]["serial_no"] == serial
+    # 全站只有这一条 DEFECT，且来自 qa_resolve
+    all_defects = [a for a in state(client)["alerts"] if a["code"] == "DEFECT"]
+    assert [a["serial_no"] for a in all_defects] == [serial]
+    assert detail(client, serial)["defect"] is True
+
+
 def test_qa_repaired_reflows_to_finish_station(client):
     feed(client)
-    made = scan_out(client, "ST02", "W12", "shell", 1, defect=True)
+    made = scan_out(client, "ST02", "W12", "shell", 1)  # C10：出库不能自爆次品
     serial = made["serial_no"]
 
     missing_from = client.post(
@@ -501,15 +658,19 @@ def test_taint_pool_per_type_spreads_then_clears(client):
     assert st03 == [{"item_type": "shell", "workers": ["W01", "W17", "W12", "W19"]}]
 
 
-def test_hse_borrowed_card_and_uncertified(client):
+def test_hse_uncertified_operator(client):
+    """HSE 只按上报牌主判无证；借卡代扫不在看板侧判定（上帝视角）。
+
+    C10：外部若硬塞 nfc_id（旧协议残留），必须被忽略——告警仍只认 worker_id。
+    """
     feed(client)
     r = scan_out(client, "ST02", "W19", "shell", 1, nfc="W17")
     hse = [a for a in r["alerts"] if a["code"] == "HSE"]
-    assert len(hse) == 2
-    assert all(a["level"] == "warn" for a in hse)
-    msgs = " ".join(a["msg"] for a in hse)
-    assert "借卡代扫" in msgs and "无证操作" in msgs
-    assert state(client)["stats"]["hse_alert_total"] == 2
+    assert len(hse) == 1
+    assert hse[0]["level"] == "warn"
+    assert hse[0]["worker_id"] == "W19"
+    assert "无证操作" in hse[0]["msg"] and "借卡" not in hse[0]["msg"]
+    assert state(client)["stats"]["hse_alert_total"] == 1
 
 
 def test_state_frame_and_item_trace(client):
@@ -597,7 +758,7 @@ def test_lost_alert_uses_station_name_and_keeps_serial(client):
             if a["code"] == "LOST" and a["serial_no"] == serial]
     assert lost
     assert serial in lost[0]["msg"]  # 工件号必须保留
-    assert "来料仓" in lost[0]["msg"] and "ST01" not in lost[0]["msg"]
+    assert "香霖堂批发市场" in lost[0]["msg"] and "ST01" not in lost[0]["msg"]
 
 
 def test_clock_rejects_backward_jump(client):
@@ -719,18 +880,19 @@ def test_clock_requires_sim_unix_or_alias(client):
 
 
 def test_scan_out_accepts_sim_unix(client):
+    # C10：只带 4 个真实字段（sim_unix 主字段）
     r = client.post(
         f"{API}/scan/out",
         json={
             "station_id": "ST01",
             "worker_id": "W01",
-            "nfc_id": "NFC-ST01-W01",
             "item_type": "shell_raw",
             "sim_unix": 64200,
         },
     )
     assert r.status_code == 200, r.text
     assert SERIAL_RE.match(r.json()["serial_no"])
+    assert r.json()["sim_unix"] == 64200
 
 
 # ------------------------------- C9：确认丢失扣款 + 下游扫中自动冲正补发
