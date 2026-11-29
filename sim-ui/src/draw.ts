@@ -17,8 +17,8 @@ export interface Hit {
   x: number
   y: number
   r: number
-  /** 命中类型：工人可选中；灭火器只做悬停提示，不改变焦点卡 */
-  kind?: 'worker' | 'ext'
+  /** 命中类型：工人可选中；灭火器/携带物只做悬停提示，不改变焦点卡的选中语义 */
+  kind?: 'worker' | 'ext' | 'carry'
   /** 灭火器悬停标签（id + name + 今日点检状态） */
   label?: string
 }
@@ -63,6 +63,65 @@ const PART_COLOR: Record<string, string> = {
   kit: '#db2777',
   boxed: '#78716c',
   router: '#111827',
+}
+
+/**
+ * 携带物：料号 → 中文名。快照只给英文料号（shell / adapter / box …），
+ * 未知料号原样显示，不猜、不编造。
+ */
+const ITEM_CN: Record<string, string> = {
+  shell: '外壳',
+  shell_raw: '外壳毛坯',
+  shell_ok: '外壳成品',
+  pcb: '主板',
+  board: '主板',
+  adapter: '电源适配器',
+  box: '彩盒',
+  fw: '固件',
+  tested: '整机（已测）',
+  kit: '套件',
+  router: '整机',
+  router_bare: '整机（裸机）',
+  router_fw: '整机（已刷）',
+  router_tested: '整机（已测）',
+  router_kit: '整机套件',
+  router_packed: '整机（已装）',
+}
+
+/** 携带物配色：沿用现有料号配色（PART_COLOR），站内料号补近似主色，未知料号按名字稳定 hash 取色 */
+const ITEM_COLOR: Record<string, string> = {
+  ...PART_COLOR,
+  box: '#78716c',
+  shell_raw: '#60a5fa',
+  router_bare: '#334155',
+  router_fw: '#6d28d9',
+  router_tested: '#a16207',
+  router_kit: '#be185d',
+  router_packed: '#57534e',
+}
+
+/** 未知料号的备选色（按料号名字稳定 hash 取，不用随机数） */
+const HASH_COLORS = ['#2563eb', '#16a34a', '#0ea5e9', '#7c3aed', '#ca8a04', '#f97316', '#db2777', '#0d9488']
+
+function stableHash(s: string) {
+  let h = 0
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
+  return Math.abs(h)
+}
+
+export function itemColor(item: string) {
+  return ITEM_COLOR[item] ?? HASH_COLORS[stableHash(item) % HASH_COLORS.length]
+}
+
+export function itemName(item: string) {
+  return ITEM_CN[item] ?? item
+}
+
+/** 送料目的地：优先取工人自己的 station 字段；没有就找「这人在搬」的转料任务的 to。取不到返回 null。 */
+function carryDest(w: Worker, snap: Snapshot): string | null {
+  if (w.station) return w.station
+  const part = (snap.parts ?? []).find((pt) => pt.carrier === w.id)
+  return part?.to ?? null
 }
 
 const INTENT_RING: Record<string, string> = {
@@ -735,16 +794,43 @@ export function drawBoard(p: DrawParams): Hit[] {
   {
     const now = performance.now()
     const minZoom = Math.max(0.7, zoom)
+    const liveParts = ((cur.snap as any).parts ?? []) as Array<{ pos: [number, number] }>
     for (const w of workers) {
       if (w.exec !== 'scanning' && w.exec !== 'scanning_in') continue
-      const sid = w.station && STATION_RECTS[w.station] ? w.station : nearestStationId(w.pos)
+      // 扫码枪固定在工站旁：先确认工人确实紧挨着某个工站
+      const sid = nearestStationId(w.pos)
       const def = sid ? STATION_RECTS[sid] : undefined
       if (!def) continue
       const [rx, ry, rw, rh] = def.rect
       const x0 = w.pos[0] * CELL
       const y0 = w.pos[1] * CELL
-      const x1 = (rx + rw / 2) * CELL
-      const y1 = (ry + rh / 2) * CELL
+      const stCx = (rx + rw / 2) * CELL
+      const stCy = (ry + rh / 2) * CELL
+      if (Math.hypot(stCx - x0, stCy - y0) > (Math.max(rw, rh) / 2 + 2.6) * CELL) continue
+
+      // 优先二点一线连到离工人/该站最近的真实工件中心，避免吸附到工站空网格交点
+      let x1: number | null = null
+      let y1: number | null = null
+      let bestPartD = 4.5 * CELL
+      for (const pt of liveParts) {
+        const px = pt.pos[0] * CELL
+        const py = pt.pos[1] * CELL
+        const d = Math.hypot(px - x0, py - y0)
+        if (d > 4 && d < bestPartD) {
+          bestPartD = d
+          x1 = px
+          y1 = py
+        }
+      }
+      // 站内未生成转料方块的待扫件：落在该工站靠近工人的边缘点（不指空网格中心）
+      let fallbackDot = false
+      if (x1 === null || y1 === null) {
+        const padX = Math.min(0.6, rw * 0.25) * CELL
+        const padY = Math.min(0.6, rh * 0.25) * CELL
+        x1 = Math.max(rx * CELL + padX, Math.min((rx + rw) * CELL - padX, x0))
+        y1 = Math.max(ry * CELL + padY, Math.min((ry + rh) * CELL - padY, y0))
+        fallbackDot = true
+      }
       const len = Math.hypot(x1 - x0, y1 - y0)
       if (len < 0.5) continue
       const pulse = 0.5 + 0.5 * Math.sin(now / 220)
@@ -772,6 +858,12 @@ export function drawBoard(p: DrawParams): Hit[] {
       ctx.arc(x0, y0, 3 / minZoom, 0, Math.PI * 2)
       ctx.fillStyle = `rgba(56,189,248,${(0.55 + 0.35 * pulse).toFixed(3)})`
       ctx.fill()
+      // 工件端落点光环（若为站内待扫件，显示小焦点避免指向空白）
+      ctx.beginPath()
+      ctx.arc(x1, y1, (fallbackDot ? 3.2 : 4.2) / minZoom, 0, Math.PI * 2)
+      ctx.strokeStyle = `rgba(56,189,248,${(0.45 + 0.4 * pulse).toFixed(3)})`
+      ctx.lineWidth = 1.4 / minZoom
+      ctx.stroke()
       ctx.restore()
     }
   }
@@ -862,6 +954,9 @@ export function drawBoard(p: DrawParams): Hit[] {
   }
   // 靠下的先画、靠上的压在上面，符合俯视层次
   placed.sort((a, b) => a.cy - b.cy)
+
+  /** 携带物图标的屏幕占位（姓名标签避让用，别压住图标） */
+  const carryRects: Rect[] = []
 
   for (const pl of placed) {
     const w = pl.w
@@ -1025,6 +1120,91 @@ export function drawBoard(p: DrawParams): Hit[] {
       ctx.textBaseline = 'alphabetic'
     }
 
+    // ── 携带物：头像左下角外侧（图标=物料主色，×N=件数；缺字段/空手就什么都不画）──
+    // 位置由头像同一套 sx/sy（快照里的世界格坐标 → 屏幕）派生，不另起一套坐标变换；
+    // 尺寸按屏幕像素恒定（与 18px 头像 / 7px 角标同口径），避开头像圆和下方姓名标签。
+    // 明确不做的事：carrying 缺省时绝不回退去解析 bubble 文案。
+    {
+      const raw = Array.isArray(w.carrying) ? w.carrying : []
+      const items = raw.filter(
+        (c) => !!c && typeof c.item === 'string' && c.item.length > 0 && Number.isFinite(c.qty) && c.qty > 0,
+      )
+      if (items.length > 0) {
+        const S = 14
+        const PITCH = S + 2
+        const rowRight = cx - (R + 6)
+        const rowTop = cy + R - S + 1
+        const dest = carryDest(w, snap)
+        const tail = dest ? ` → ${dest}` : ''
+        const shown = items.slice(0, 2)
+        const hidden = items.slice(2).reduce((s, c) => s + Math.round(c.qty), 0)
+
+        shown.forEach((c, i) => {
+          const x = rowRight - S - i * PITCH
+          const y = rowTop
+          rr(ctx, x, y, S, S, 3)
+          ctx.fillStyle = itemColor(c.item)
+          ctx.fill()
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+          ctx.lineWidth = 1.5
+          ctx.stroke()
+          // 件数角标：叠在右下角，白字 + 深色描边（浅色底和深色图标上都读得出来）
+          const qty = Math.round(c.qty)
+          const txt = `×${qty > 9 ? '9+' : qty}`
+          ctx.font = '700 9px "Noto Sans SC", system-ui, sans-serif'
+          ctx.textAlign = 'right'
+          ctx.textBaseline = 'alphabetic'
+          ctx.lineJoin = 'round'
+          ctx.lineWidth = 2.2
+          ctx.strokeStyle = 'rgba(15,23,42,0.92)'
+          ctx.strokeText(txt, x + S + 1, y + S + 1)
+          ctx.fillStyle = '#fff'
+          ctx.fillText(txt, x + S + 1, y + S + 1)
+          ctx.textAlign = 'left'
+          carryRects.push({ x: x - 1, y: y - 1, w: S + 3, h: S + 3 })
+          hits.push({
+            id: w.id, // 归到人身上：悬停高亮头像，点击选中这个人
+            x: x + S / 2,
+            y: y + S / 2,
+            r: S / 2 + 2,
+            kind: 'carry',
+            label: `正在运送 ${itemName(c.item)} ×${qty}${tail}`,
+          })
+        })
+
+        // 第 2 个之后的（N = 剩余件数合计），并排在最左边
+        if (hidden > 0) {
+          const label = `+${hidden}`
+          const lastLeft = rowRight - S - (shown.length - 1) * PITCH
+          ctx.font = '700 9px "Noto Sans SC", system-ui, sans-serif'
+          const cw = Math.max(16, Math.ceil(ctx.measureText(label).width) + 8)
+          const x = lastLeft - cw - 2
+          const y = rowTop
+          rr(ctx, x, y, cw, S, 3)
+          ctx.fillStyle = '#1e293b'
+          ctx.fill()
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+          ctx.lineWidth = 1.5
+          ctx.stroke()
+          ctx.fillStyle = '#fff'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(label, x + cw / 2, y + S / 2 + 0.5)
+          ctx.textAlign = 'left'
+          ctx.textBaseline = 'alphabetic'
+          carryRects.push({ x: x - 1, y: y - 1, w: cw + 2, h: S + 2 })
+          hits.push({
+            id: w.id,
+            x: x + cw / 2,
+            y: y + S / 2,
+            r: S / 2 + 2,
+            kind: 'carry',
+            label: `正在运送 另有 ${hidden} 件${tail}`,
+          })
+        }
+      }
+    }
+
     // 领导心情表情：挂左上角（避开气泡）。骂人/查岗时换脸
     if (w.role === 'lead' || w.role === 'safety' || w.role === 'boss') {
       const b = w.bubble ?? ''
@@ -1083,6 +1263,7 @@ export function drawBoard(p: DrawParams): Hit[] {
       const rect = { x: lx - bw / 2, y: ly - bh / 2, w: bw, h: bh }
       if (rect.x < 2 || rect.y < 2 || rect.x + rect.w > cssW - 2 || rect.y + rect.h > cssH - 2) continue
       if (labelRects.some((o) => hitRect(rect, o))) continue
+      if (carryRects.some((o) => hitRect(rect, o))) continue
       if (placed.some((o) => o.w.id !== w.id && circleRectHit(o.cx, o.cy, R + 2, rect))) continue
       picked = { a, rect }
       break

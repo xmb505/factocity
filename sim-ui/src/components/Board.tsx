@@ -186,10 +186,12 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
     const hit = hitAt(lx, ly)
     const id = hit?.id ?? null
     if (id !== hover.current) hover.current = id
-    const tipId = hit?.kind === 'ext' ? hit.id : null
-    if (tipId !== tipRef.current) {
-      tipRef.current = tipId
-      setTip(tipId && hit?.label ? { x: lx, y: ly, text: hit.label } : null)
+    // 灭火器 / 携带物只给悬停提示文案，不进焦点卡选中流程（用 label 做 key，两个图标之间也能切）
+    const tipText =
+      hit?.label && (hit.kind === 'ext' || hit.kind === 'carry') ? hit.label : null
+    if (tipText !== tipRef.current) {
+      tipRef.current = tipText
+      setTip(tipText ? { x: lx, y: ly, text: tipText } : null)
     }
   }
 
@@ -255,6 +257,7 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
         <span><i style={{ background: '#60a5fa' }} />扫码光束</span>
         <span><i style={{ background: '#dc2626' }} />未扫码堆积</span>
         <span><i style={{ background: '#dc2626' }} />灭火器（绿=今日已检）</span>
+        <span><i style={{ background: '#2563eb' }} />携带物（图标=物料，×N=件数）</span>
         <span>工站 {s?.stations.length ?? 0} · 在册 {s?.workers.length ?? 0} 人</span>
       </div>
 

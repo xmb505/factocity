@@ -43,6 +43,14 @@ export interface Fov {
   cone: number
 }
 
+/** 携带物：模拟器快照 workers[] 扩展字段 `carrying` 的一项（空手时是空数组） */
+export interface CarryingItem {
+  /** 料号（模拟器口径，如 shell / adapter / box） */
+  item: string
+  /** 件数 */
+  qty: number
+}
+
 export interface Worker {
   id: string
   name: string
@@ -59,6 +67,11 @@ export interface Worker {
   avatar?: string
   tags?: string[]
   fov?: Fov | null
+  /**
+   * 手里搬的东西（结构化字段，最多 2 项；空手时 `[]`，旧快照缺省）。
+   * 缺省就什么都不画 —— 不回退去解析 bubble 文案。
+   */
+  carrying?: CarryingItem[] | null
 }
 
 /** 转料任务：零件由搬运工搬着走（phase: waiting 等搬运工 / toSrc 去取 / toDst 送过去） */

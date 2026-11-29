@@ -291,7 +291,7 @@
   <div class="brand">
     <h1>
       <span>Factocity</span>
-      <span class="badge">Human-AI 可视化共识蓝图 v1.0</span>
+      <span class="badge">Human-AI 可视化共识蓝图 v1.1</span>
       <span class="badge warn">禁止 .md · 纯 HTML 图形化</span>
     </h1>
     <p>极简工业物流可视化 · 外部时钟驱动 · 事件驱动架构 · 署名污染与账实闭环</p>
@@ -300,7 +300,7 @@
     <button class="active" data-tab="sim">① 交互式产线沙盒</button>
     <button data-tab="arch">② 系统架构与分层图</button>
     <button data-tab="fsm">③ 工件与质检状态机</button>
-    <button data-tab="rules">④ 核心模型与 13 条共识</button>
+    <button data-tab="rules">④ 核心模型与全量共识 (v1.1)</button>
   </nav>
 </header>
 
@@ -660,6 +660,44 @@
         <div class="rule-card">
           <h4>Q7, Q8, Q9 &amp; Q13 · 工程边界与架构原则</h4>
           <p>HSE 仅做统计告警；多品种混线错装靠输入/输出数量不齐与质检暴露，倒逼产线物理防呆；前后端彻底分离，后端无内部时间概念，纯外部时钟 + 事件驱动。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>2026-11-29 人类确认的纠正与深化逻辑（v1.1 增量定稿）</h2>
+      <div class="grid-2">
+        <div class="rule-card green">
+          <h4>C1 · 物理世界与物流看板彻底分离（方案 B）</h4>
+          <p><code>sim-ui</code>（:5173，上帝视角物理工厂）与 <code>kanban-ui</code>（:5174，盲区对抗物流看板）完全目录与端口隔离。看板严禁连接模拟器、严禁偷看人员坐标、<strong>严禁出现“倍速”概念</strong>——看板只看到外部时钟与一堆 API 提交记录。</p>
+        </div>
+        <div class="rule-card">
+          <h4>C2 · 统一 UNIX 从 0 计时 + 自定义纪年</h4>
+          <p>底层唯一时钟为单调整数 <code>sim_unix</code>（0 = 纪元 1年1月1日 00:00:00），自然跨天不倒流；过夜/停线期间绝不累计丢件滞留时长。展示层映射为自定义纪年（如 <code>幻想乡 1年1月1日</code>）。</p>
+        </div>
+        <div class="rule-card purple">
+          <h4>C3 · 全面中文化 + 人名与大头照（告别冷工号）</h4>
+          <p>虽然不在物流画布上渲染小人走动，但署名污染链、拆机溯源、告警操作人与点检责任人全部采用<strong>圆形大头照 + 中文名</strong>（GitHub Contributors 风格）；告警标签、物料品类、工站名全面中文化。</p>
+        </div>
+        <div class="rule-card amber">
+          <h4>C4 · 灭火器点检点 + 早班“闭眼点检”</h4>
+          <p>厂区配置实体灭火器供安全员例行点检；每日早会结束开工前，各工站工人必须先完成当日点检（因模拟器不模拟设备物理损坏，80% 概率 1–2 秒闭眼全 ✔ 秒过，20% 概率认真点检），点检事件与物流看板解耦。</p>
+        </div>
+        <div class="rule-card red">
+          <h4>C5 · 离线严禁私自出库（靠计件人性自发堵线）</h4>
+          <p><strong>取消任何本地临时发号降级</strong>。拿不到看板正式编码 = 不记计件工资 = 工人绝不私自把未打标件送出库：已打好标的存货照常往外送，没打标的新完工品自发堵在工站出口直至停摆。</p>
+        </div>
+        <div class="rule-card red">
+          <h4>C6 · 扫码枪固定在工站 + 看板先知、工人后觉 + 工程师修枪</h4>
+          <p><strong>物理近距铁律</strong>：扫码枪固定在各自工站，<strong>只有在目标工站附近（物理到达该工站工位旁）才能使用对应工站的入库/出库扫码枪，严禁隔空远程扫码</strong>。设备掉线瞬间<strong>看板第一时间标示离线</strong>；埋头干活的工人浑然不知，直到<strong>走到本工站拿起出库枪</strong>或<strong>搬运工走到下游拿起下游入库枪</strong>准备扫码时才发现连不上。工程师（河城荷取）上门维修分两种结果：① 模拟器故意制造的设备故障 → 修好恢复并批量补扫；② 后端服务器真挂了 → 修不了，摊手等后端恢复。</p>
+        </div>
+        <div class="rule-card amber">
+          <h4>C7 · 发现离线后的性格分支（大喊吃瓜 vs 社恐私找）</h4>
+          <p>普通/外向员工扫不了码会<strong>全场大喊广播</strong>，吸引厂区里正在摸鱼或待命的部分员工过来凑热闹吃瓜；<strong>社恐员工</strong>绝不全场广播，而是自己默默离开工位找到河城荷取私聊报修，全程零吃瓜。</p>
+        </div>
+        <div class="rule-card green">
+          <h4>C8 · 班长收到警报后找当事人面对面对账</h4>
+          <p>后端告警携带结构化 <code>item_type / worker_id</code>；班长 W01 收到不诚信（负库存）或空气件警报后，亲自寻路找到当事人面对面对账冒泡，现场监督当事人补扫平账或当面执行 <code>spot_check(-1)</code> 扣款。</p>
         </div>
       </div>
     </div>
