@@ -550,7 +550,7 @@ export function drawBoard(p: DrawParams): Hit[] {
     }
   }
 
-  // ── WP-4 视觉层 B：工站右上角「未扫码堆积」红色角标 ──
+  // ── WP-4 视觉层 B：工站右上角「未扫码堆积」角标（正常琥珀「待扫 N」，离线红色「离线堵 N」）──
   // 只吃模拟器快照的 unscanned_out（WP-3 扩展）；旧快照没有该字段就不画，不拿输出缓冲冒充。
   {
     const minZoom = Math.max(0.7, zoom)
@@ -562,15 +562,17 @@ export function drawBoard(p: DrawParams): Hit[] {
       const X = gx * CELL
       const Y = gy * CELL
       const W = gw * CELL
-      const txt = n > 99 ? '99+' : String(n)
+      const offline = st.state === 'WAITING_LABEL'
+      const numTxt = n > 99 ? '99+' : String(n)
+      const txt = offline ? `离线堵 ${numTxt}` : `待扫 ${numTxt}`
       const bh = 15 / minZoom
-      const padX = 4 / minZoom
-      ctx.font = `700 ${10 / minZoom}px "Noto Sans SC", system-ui, sans-serif`
+      const padX = 5 / minZoom
+      ctx.font = `700 ${9.5 / minZoom}px "Noto Sans SC", system-ui, sans-serif`
       const bw = Math.max(bh, ctx.measureText(txt).width + padX * 2)
-      const bx = X + W - bw * 0.62
-      const by = Y - bh * 0.78
+      const bx = X + W - bw + 2 / minZoom
+      const by = Y - bh * 0.85
       rr(ctx, bx, by, bw, bh, 4 / minZoom)
-      ctx.fillStyle = '#dc2626'
+      ctx.fillStyle = offline ? '#dc2626' : '#d97706'
       ctx.fill()
       ctx.strokeStyle = 'rgba(255,255,255,0.95)'
       ctx.lineWidth = 1.2 / minZoom

@@ -121,6 +121,7 @@ export const STATE_LABEL: Record<string, string> = {
   qa_pending: '待质检',
   scrapped: '已报废',
   repaired: '已修复回流',
+  confirmed_lost: '确认丢失',
 }
 
 export const QA_FAULT_LABEL: Record<string, string> = {
@@ -161,6 +162,12 @@ export interface HistoryRow {
   event: string
   worker_id: string | null
   sim_sec: number
+  /** 契约扩展：扣款/补发流水的原因（lost_confirmed=确认丢失扣款，deduction_refund=找回补发）。 */
+  reason?: string | null
+  /** 契约扩展：流水金额；展示时按事件取绝对值加符号，不依赖后端正负。 */
+  amount?: number | null
+  /** 契约扩展：扣款/补发记录也可能只下发 sim_unix（与 sim_sec 同值）。 */
+  sim_unix?: number | null
 }
 
 export interface ItemDetail {
@@ -215,6 +222,16 @@ export interface SpotCheckResp {
   report_id: number
   phantom_detected: boolean
   alerts: KanbanAlert[]
+}
+
+export interface ConfirmLostResp {
+  ok: boolean
+  serial_no: string
+  state: string
+  deducted_worker_id: string | null
+  deducted_worker_name: string | null
+  amount: number
+  sim_unix: number
 }
 
 export interface QaResolveResp {

@@ -13,6 +13,8 @@ interface Props {
   workers: WorkerRoster
   onTrace: (serial: string) => void
   onRevivePrefill: (serial: string) => void
+  /** 快捷确认丢失：预填序号并打开操控台的二次确认条 */
+  onConfirmLost: (serial: string) => void
 }
 
 export default function StationDetail({
@@ -22,6 +24,7 @@ export default function StationDetail({
   workers,
   onTrace,
   onRevivePrefill,
+  onConfirmLost,
 }: Props) {
   const finished = station ? isFinishedStation(station) : false
 
@@ -217,6 +220,13 @@ export default function StationDetail({
               <button className="btn tiny" onClick={() => onRevivePrefill(l.serial_no)}>
                 填入复活
               </button>
+              <button
+                className="btn tiny danger"
+                onClick={() => onConfirmLost(l.serial_no)}
+                title="该件状态为 lost：扣出库人工资；下游扫入后自动冲正补发"
+              >
+                确认丢失
+              </button>
             </li>
           ))}
           {archived.map((a) => (
@@ -227,6 +237,12 @@ export default function StationDetail({
               <span className="tag">归档 @{a.archived_at_sim_sec}s</span>
               <span className="dim small" title={`物料代码 ${a.item_type}`}>
                 {itemLabel(a.item_type)}
+              </span>
+              {/* 非 lost 状态置灰；title 挂在外层 span，disabled 按钮自身不派发 hover */}
+              <span title="仅状态为 lost 的工件可确认丢失；该件已归档，不可扣款">
+                <button className="btn tiny" disabled>
+                  确认丢失
+                </button>
               </span>
             </li>
           ))}

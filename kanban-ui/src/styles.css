@@ -56,6 +56,15 @@ body {
   color: var(--danger) !important;
 }
 
+/* 工资流水：补发/冲正绿、扣款红（负数金额不直接跟 ¥ 显示） */
+.money-plus {
+  color: var(--ok) !important;
+}
+
+.money-minus {
+  color: #f87171 !important;
+}
+
 .strong {
   font-weight: 700;
 }
@@ -306,6 +315,18 @@ body {
   padding: 2px 7px;
   font-size: 10.5px;
   border-radius: 6px;
+}
+
+/* 不可逆/扣款类操作：红底，和 primary（复活/结案）区分开 */
+.btn.danger {
+  background: linear-gradient(180deg, #7f2323, #611a1a);
+  border-color: #a83c3c;
+  color: #ffe9e9;
+  font-weight: 600;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: linear-gradient(180deg, #962b2b, #742020);
 }
 
 /* ---------------------------------------------------------------- 主体 */
@@ -912,6 +933,45 @@ body {
   font-weight: 400;
 }
 
+/* 确认丢失的内联二次确认条（不用 window.confirm） */
+.confirm-bar {
+  margin-top: 7px;
+  padding: 7px 9px;
+  border: 1px solid #6b2020;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #1d1114, #170e11);
+}
+
+.confirm-bar .confirm-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  font-size: 11px;
+  color: #f4d3d3;
+}
+
+.confirm-bar .confirm-text b {
+  font-family: var(--mono);
+  color: #fecaca;
+}
+
+.confirm-warn {
+  color: #fca5a5;
+}
+
+.opid-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.input.opid {
+  flex: 0 0 92px;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
 .form-row {
   display: flex;
   gap: 6px;
@@ -1316,6 +1376,35 @@ body {
 .timeline .ev {
   color: #cfe3f5;
   min-width: 54px;
+}
+
+/* 扣款红 / 补发绿：时间线圆点跟着变色，一眼分清扣与补 */
+.timeline li.money.minus::before {
+  background: #ef4444;
+  box-shadow: 0 0 6px #ef4444;
+}
+
+.timeline li.money.plus::before {
+  background: #22c55e;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+.timeline .ev.money {
+  font-weight: 600;
+}
+
+.timeline .ev.money.minus {
+  color: #fca5a5;
+}
+
+.timeline .ev.money.plus {
+  color: #86efac;
+}
+
+.timeline li.money .who {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .timeline .st {

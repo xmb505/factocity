@@ -145,4 +145,7 @@ export const EVENT_LABEL: Record<string, string> = {
   scan_in: '扫入库',
   revive: '班长复活',
   qa_resolve: '质检结案',
+  lost_confirmed: '确认丢失扣款',
+  deduction_refund: '找回补发',
+  confirm_lost: '确认丢失',
 }

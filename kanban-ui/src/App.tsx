@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AlertRail from './components/AlertRail'
 import FlowCanvas from './components/FlowCanvas'
 import OperatorConsole from './components/OperatorConsole'
+import type { LostAsk } from './components/OperatorConsole'
 import StationDetail from './components/StationDetail'
 import TopBar from './components/TopBar'
 import TracePanel from './components/TracePanel'
@@ -10,6 +11,7 @@ import { ITEM_COLOR, ITEM_LABEL, STATION_META, alertCodeOf } from './flow'
 import { stationLevel } from './severity'
 import type { StationLevel } from './severity'
 import type { ApiErrorBody, ItemDetail, StationFrame } from './types'
+import { fmtMoney } from './util'
 import { useKanban } from './useKanban'
 
 export default function App() {
@@ -17,6 +19,7 @@ export default function App() {
   const [selected, setSelected] = useState<string>('ST04')
   const [filter, setFilter] = useState<string | null>(null)
   const [reviveSerial, setReviveSerial] = useState('')
+  const [lostAsk, setLostAsk] = useState<LostAsk | null>(null)
   const [traceSerial, setTraceSerial] = useState('')
   const [detail, setDetail] = useState<ItemDetail | null>(null)
   const workers = useMemo(
@@ -108,6 +111,11 @@ export default function App() {
 
   const offline = conn !== 'open'
 
+  // 扣款流水：补发/冲正在 stats.deductions 里是负数，展示时拆成正向「扣款」与绿色「补发 +¥」
+  const deductions = frame?.stats.deductions ?? []
+  const deductedGross = deductions.reduce((s, d) => s + (d.amount_yuan > 0 ? d.amount_yuan : 0), 0)
+  const refundTotal = deductions.reduce((s, d) => s + (d.amount_yuan < 0 ? -d.amount_yuan : 0), 0)
+
   return (
     <div className="app">
       {offline && (
@@ -192,12 +200,19 @@ export default function App() {
               <span>HSE 累计</span>
               <b>{frame?.stats.hse_alert_total ?? '—'}</b>
             </div>
-            <div className="grow">
+            <div className="grow" title="扣款流水：补发/冲正按绿色 +¥ 展示，不出现 ¥ 后直接跟负号">
               <span>扣款记录</span>
               <b>
-                {(frame?.stats.deductions ?? []).length
-                  ? `¥${(frame?.stats.deductions ?? []).reduce((s, d) => s + d.amount_yuan, 0)}`
-                  : '—'}
+                {deductions.length === 0 ? (
+                  '—'
+                ) : refundTotal > 0 ? (
+                  <>
+                    扣款 ¥{fmtMoney(deductedGross)}{' '}
+                    <span className="money-plus">补发 +¥{fmtMoney(refundTotal)}</span>
+                  </>
+                ) : (
+                  `¥${fmtMoney(deductedGross)}`
+                )}
               </b>
             </div>
           </div>
@@ -219,6 +234,10 @@ export default function App() {
             workers={workers}
             onTrace={(s) => void queryTrace(s)}
             onRevivePrefill={(s) => setReviveSerial(s)}
+            onConfirmLost={(s) => {
+              setReviveSerial(s)
+              setLostAsk({ serial: s, nonce: Date.now() })
+            }}
           />
 
           <OperatorConsole
@@ -227,6 +246,7 @@ export default function App() {
             reviveSerial={reviveSerial}
             onReviveSerial={setReviveSerial}
             onAfterWrite={reload}
+            lostAsk={lostAsk}
           />
 
           <TracePanel

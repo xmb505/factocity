@@ -1,8 +1,18 @@
 import { ALERT_CODE_MAP, EVENT_LABEL, stationName } from '../flow'
 import { STATE_LABEL } from '../types'
-import type { ApiErrorBody, ItemDetail, WorkerRoster } from '../types'
-import { codeLabel, fmtClock, itemLabel } from '../util'
+import type { ApiErrorBody, HistoryRow, ItemDetail, WorkerRoster } from '../types'
+import { codeLabel, fmtClock, fmtMoney, itemLabel } from '../util'
 import WorkerChip from './WorkerChip'
+
+type MoneyEvent = 'lost_confirmed' | 'deduction_refund'
+
+/** 工资流水：后端可能把原因放在 event 或 reason 字段，两个都认。 */
+function moneyEventOf(h: HistoryRow): MoneyEvent | null {
+  for (const v of [h.event, h.reason]) {
+    if (v === 'lost_confirmed' || v === 'deduction_refund') return v
+  }
+  return null
+}
 
 interface Props {
   serial: string
@@ -149,27 +159,57 @@ export default function TracePanel({
             )}
           </div>
 
-          <h3 title="该件的提交记录时间线">提交记录时间线</h3>
+          <h3 title="该件的提交记录时间线；扣款红、补发绿，责任人按花名册显示头像与姓名">
+            提交记录时间线
+          </h3>
           {detail.history.length === 0 ? (
             <div className="empty small">没有可展示的提交记录。</div>
           ) : (
             <ol className="timeline">
-              {detail.history.map((h, i) => (
-                <li key={i}>
-                  <span className="t">{fmtClock(h.sim_sec)}</span>
-                  <span className="ev">{EVENT_LABEL[h.event] ?? h.event}</span>
-                  <span className="st" title={h.station_id ?? undefined}>
-                    {h.station_id ? stationName(h.station_id) : '—'}
-                  </span>
-                  <span className="who">
-                    {h.worker_id ? (
-                      <WorkerChip key={h.worker_id} id={h.worker_id} meta={workers} size={16} />
-                    ) : (
-                      <span className="dim">—</span>
-                    )}
-                  </span>
-                </li>
-              ))}
+              {detail.history.map((h, i) => {
+                // 确认丢失扣款（红 −¥）与找回补发（绿 +¥）：责任人一律过 WorkerChip，未知 id 灰字原样。
+                const money = moneyEventOf(h)
+                if (money) {
+                  const refund = money === 'deduction_refund'
+                  const amount = typeof h.amount === 'number' ? Math.abs(h.amount) : 0
+                  return (
+                    <li key={i} className={`money ${refund ? 'plus' : 'minus'}`}>
+                      <span className="t">{fmtClock(h.sim_sec ?? h.sim_unix)}</span>
+                      <span className={`ev money ${refund ? 'plus' : 'minus'}`}>
+                        {refund ? '找回补发' : '确认丢失扣款'} {refund ? '+' : '-'}¥
+                        {fmtMoney(amount)}
+                      </span>
+                      <span className="who">
+                        <span className="dim">·</span>{' '}
+                        {h.worker_id ? (
+                          <WorkerChip key={h.worker_id} id={h.worker_id} meta={workers} size={16} />
+                        ) : (
+                          <span className="dim">责任人未知</span>
+                        )}
+                      </span>
+                      <span className="st" title={h.station_id ?? '工资流水'}>
+                        {h.station_id ? stationName(h.station_id) : '工资流水'}
+                      </span>
+                    </li>
+                  )
+                }
+                return (
+                  <li key={i}>
+                    <span className="t">{fmtClock(h.sim_sec ?? h.sim_unix)}</span>
+                    <span className="ev">{EVENT_LABEL[h.event] ?? h.event}</span>
+                    <span className="st" title={h.station_id ?? undefined}>
+                      {h.station_id ? stationName(h.station_id) : '—'}
+                    </span>
+                    <span className="who">
+                      {h.worker_id ? (
+                        <WorkerChip key={h.worker_id} id={h.worker_id} meta={workers} size={16} />
+                      ) : (
+                        <span className="dim">—</span>
+                      )}
+                    </span>
+                  </li>
+                )
+              })}
             </ol>
           )}
 

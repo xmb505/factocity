@@ -3,6 +3,7 @@
  * 只允许 GET state / stream / items / health 与三个班长写端点。
  */
 import type {
+  ConfirmLostResp,
   HealthFrame,
   ItemDetail,
   QaFault,
@@ -105,6 +106,23 @@ export const postSpotCheck = (p: SpotCheckPayload) =>
     report: p.report,
     sim_unix: p.sim_unix,
     ...(p.accountable_worker_id ? { accountable_worker_id: p.accountable_worker_id } : {}),
+  })
+
+export interface ConfirmLostPayload {
+  serial_no: string
+  /** 操办班长工号；留空由后端回落默认（班长 W01）。 */
+  operator_id?: string
+  sim_unix: number
+  report: string
+}
+
+/** 班长复核丢失：仅 state=lost 可调用，成功后扣出库人工资，下游扫入自动冲正。 */
+export const postConfirmLost = (p: ConfirmLostPayload) =>
+  call<ConfirmLostResp>('POST', `${API}/supervisor/confirm_lost`, {
+    serial_no: p.serial_no,
+    sim_unix: p.sim_unix,
+    report: p.report,
+    ...(p.operator_id ? { operator_id: p.operator_id } : {}),
   })
 
 export const postQaResolve = (

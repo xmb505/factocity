@@ -699,6 +699,10 @@
           <h4>C8 · 班长收到警报后找当事人面对面对账</h4>
           <p>后端告警携带结构化 <code>item_type / worker_id</code>；班长 W01 收到不诚信（负库存）或空气件警报后，亲自寻路找到当事人面对面对账冒泡，现场监督当事人补扫平账或当面执行 <code>spot_check(-1)</code> 扣款。</p>
         </div>
+        <div class="rule-card red">
+          <h4>C9 · 丢件班长复核 → 确认丢失扣款 → 下游扫入自动冲正补发</h4>
+          <p>出现 <code>LOST</code> 疑似丢件时，班长必须去对应工站/走廊复核：① <strong>找到实物</strong> → 复活放回流转（第 3 次亲自限时护送）；② <strong>确认真丢了</strong> → 结案为 <code>confirmed_lost</code>，<strong>扣除当初将该件扫进输出缓存者（<code>producer_worker_id</code>）的工资</strong>；③ <strong>反转冲正</strong>：若后续该序列号居然被下游工站输入缓存扫到，允许正常入库，系统自动作废该笔丢件扣款并将钱<strong>重新补发</strong>给原责任人。</p>
+        </div>
       </div>
     </div>
   </section>

@@ -58,6 +58,19 @@ export function itemLabel(key: string): string {
   return ITEM_LABEL[key] ?? key
 }
 
+/** 金额展示：最多两位小数，整数不拖 .0。 */
+export function fmtMoney(n: number | null | undefined): string {
+  if (n === null || n === undefined || !Number.isFinite(n)) return '0'
+  const v = Math.round(n * 100) / 100
+  return Number.isInteger(v) ? String(v) : v.toFixed(2)
+}
+
+/** 带符号金额：正数 +¥N、负数 -¥N（扣款/补发流水用）。 */
+export function fmtSignedMoney(n: number | null | undefined): string {
+  const v = typeof n === 'number' && Number.isFinite(n) ? n : 0
+  return `${v < 0 ? '-' : '+'}¥${fmtMoney(Math.abs(v))}`
+}
+
 export function clampText(s: string, n: number): string {
   return s.length > n ? s.slice(0, n) + '…' : s
 }

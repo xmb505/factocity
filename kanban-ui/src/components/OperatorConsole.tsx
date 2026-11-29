@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import WorkerSelect from './WorkerSelect'
 import WorkerChip from './WorkerChip'
-import { postQaResolve, postRevive, postSpotCheck } from '../api'
+import { postConfirmLost, postQaResolve, postRevive, postSpotCheck } from '../api'
 import { STATION_META } from '../flow'
 import type { ApiErrorBody, StateFrame, WorkerRoster } from '../types'
 import {
@@ -11,7 +11,13 @@ import {
   type QaFaultLabel,
   type QaResultLabel,
 } from '../types'
-import { itemLabel } from '../util'
+import { fmtMoney, itemLabel } from '../util'
+
+/** 工站详情「确认丢失」快捷入口：nonce 变化即重新武装一次内联确认条。 */
+export interface LostAsk {
+  serial: string
+  nonce: number
+}
 
 interface Props {
   frame: StateFrame | null
@@ -20,6 +26,8 @@ interface Props {
   reviveSerial: string
   onReviveSerial: (s: string) => void
   onAfterWrite: () => void
+  /** 来自工站详情的快捷请求（点一次武装一次） */
+  lostAsk: LostAsk | null
 }
 
 function ErrBox({ err }: { err: ApiErrorBody }) {
@@ -55,11 +63,13 @@ export default function OperatorConsole({
   reviveSerial,
   onReviveSerial,
   onAfterWrite,
+  lostAsk,
 }: Props) {
   // 写操作以 state.sim_unix 为业务时钟提交；读不到就禁用，不让前端拿本机时钟凑数。
   const simUnix = typeof frame?.sim_unix === 'number' ? frame.sim_unix : null
   const writable = simUnix !== null
   const submitClock = simUnix ?? 0
+  const boxRef = useRef<HTMLElement | null>(null)
   const lostSerials = useMemo(
     () => (frame ? frame.stations.flatMap((s) => s.lost.map((l) => l.serial_no)) : []),
     [frame],
@@ -69,6 +79,25 @@ export default function OperatorConsole({
   const [revPending, setRevPending] = useState(false)
   const [revErr, setRevErr] = useState<ApiErrorBody | null>(null)
   const [revDone, setRevDone] = useState<string | null>(null)
+
+  // 确认丢失（扣出库人）：armed 记录已二次确认的序号，序号一改就解除武装
+  const [lostArmed, setLostArmed] = useState<string | null>(null)
+  const [lostOperator, setLostOperator] = useState('W01')
+  const [lostPending, setLostPending] = useState(false)
+  const [lostErr, setLostErr] = useState<ApiErrorBody | null>(null)
+  const [lostDone, setLostDone] = useState<string | null>(null)
+
+  // 工站详情点「确认丢失」：填入序号、打开确认条，并把操控台滚进视野
+  useEffect(() => {
+    if (!lostAsk) return
+    onReviveSerial(lostAsk.serial)
+    setLostArmed(lostAsk.serial)
+    setLostErr(null)
+    setLostDone(null)
+    boxRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // 只跟随 lostAsk（nonce 变化）触发；onReviveSerial 是 App 的稳定 setState
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lostAsk])
 
   // 点检 -1
   const [spotStation, setSpotStation] = useState('ST04')
@@ -114,6 +143,35 @@ export default function OperatorConsole({
       onAfterWrite()
     } else {
       setRevErr(r.error)
+    }
+  }
+
+  const submitConfirmLost = async () => {
+    const serial = (lostArmed ?? reviveSerial).trim()
+    if (!writable || !serial || lostPending) return
+    setLostPending(true)
+    setLostErr(null)
+    setLostDone(null)
+    // 失败只回显后端 code/message/field，绝不自动重试（避免重复扣款）。
+    const r = await postConfirmLost({
+      serial_no: serial,
+      // 后端 ConfirmLostIn.operator_id 当前必填：留空时前端补默认班长 W01
+      operator_id: lostOperator.trim() || 'W01',
+      sim_unix: submitClock,
+      report: '班长复核未找到',
+    })
+    setLostPending(false)
+    if (r.ok) {
+      const fallbackId = r.data.deducted_worker_id ?? ''
+      const name =
+        r.data.deducted_worker_name || workers[fallbackId]?.name || fallbackId || '出库人未登记'
+      setLostDone(
+        `已确认丢失 ${r.data.serial_no}，扣 ${name} ${fmtMoney(r.data.amount)} 元（可复扫冲正）`,
+      )
+      setLostArmed(null)
+      onAfterWrite()
+    } else {
+      setLostErr(r.error)
     }
   }
 
@@ -183,7 +241,7 @@ export default function OperatorConsole({
   }
 
   return (
-    <section className="card console">
+    <section className="card console" ref={boxRef}>
       <div className="card-head">
         <h2>班组长操控台</h2>
         <span
@@ -195,8 +253,8 @@ export default function OperatorConsole({
       </div>
 
       <div className="op-block">
-        <h3 title="接口：POST /supervisor/revive（mode=lost）">
-          ① 丢件复活 <span className="hint">把在途丢件放回原工站</span>
+        <h3 title="接口：POST /supervisor/revive（mode=lost）/ POST /supervisor/confirm_lost">
+          ① 丢件处置 <span className="hint">复活归位，或确认丢失扣出库人</span>
         </h3>
         <div className="form-row">
           <input
@@ -204,8 +262,13 @@ export default function OperatorConsole({
             list="lost-serials"
             placeholder="输入或选择序列号"
             value={reviveSerial}
-            onChange={(e) => onReviveSerial(e.target.value)}
-            disabled={!writable || revPending}
+            onChange={(e) => {
+              onReviveSerial(e.target.value)
+              setLostArmed(null)
+              setLostErr(null)
+              setLostDone(null)
+            }}
+            disabled={!writable || revPending || lostPending}
           />
           <datalist id="lost-serials">
             {lostSerials.slice(0, 200).map((s) => (
@@ -215,13 +278,68 @@ export default function OperatorConsole({
           <button
             className="btn primary"
             onClick={submitRevive}
-            disabled={!writable || revPending || !reviveSerial.trim()}
+            disabled={!writable || revPending || lostPending || !reviveSerial.trim()}
           >
             {revPending ? '提交中…' : '执行复活'}
           </button>
+          <button
+            className="btn danger"
+            onClick={() => {
+              setLostArmed(reviveSerial.trim())
+              setLostErr(null)
+              setLostDone(null)
+            }}
+            disabled={
+              !writable || revPending || lostPending || !reviveSerial.trim()
+            }
+            title="仅 state=lost 可确认；将扣除出库人工资，下游扫中该件后自动冲正补发"
+          >
+            确认丢失（扣出库人）
+          </button>
         </div>
+
+        {lostArmed !== null && lostArmed === reviveSerial.trim() && (
+          <div className="confirm-bar" role="alertdialog" aria-label="确认丢失二次确认">
+            <div className="confirm-text">
+              <b>确认丢失 {lostArmed}</b>
+              <span className="confirm-warn">
+                将扣除出库人工资，且该件仍可被下游扫中冲正
+              </span>
+              <span className="dim small">报告：班长复核未找到</span>
+            </div>
+            <div className="form-row end">
+              <label className="opid-wrap" title="操办班长工号，默认 W01；留空按 W01 提交">
+                <span className="dim small">班长</span>
+                <input
+                  className="input opid"
+                  value={lostOperator}
+                  placeholder="留空=W01"
+                  onChange={(e) => setLostOperator(e.target.value)}
+                  disabled={!writable || lostPending}
+                />
+              </label>
+              <button
+                className="btn danger"
+                onClick={submitConfirmLost}
+                disabled={!writable || lostPending || lostArmed !== reviveSerial.trim()}
+              >
+                {lostPending ? '提交中…' : '确认扣款'}
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() => setLostArmed(null)}
+                disabled={lostPending}
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        )}
+
         {revErr && <ErrBox err={revErr} />}
         {revDone && <div className="msg ok">{revDone}</div>}
+        {lostErr && <ErrBox err={lostErr} />}
+        {lostDone && <div className="msg ok">{lostDone}</div>}
       </div>
 
       <div className="op-block">
