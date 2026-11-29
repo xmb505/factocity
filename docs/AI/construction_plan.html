@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Factocity — DeepSeek 总经理分层施工计划 (Human-AI 施工图)</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --panel-2: #1c222b;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --blue: #58a6ff;
+    --cyan: #39c5cf;
+    --green: #3fb950;
+    --amber: #d29922;
+    --red: #f85149;
+    --purple: #bc8cff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  header {
+    background: linear-gradient(135deg, #101828 0%, #0d1117 65%, #19142b 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 28px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 14px;
+  }
+  header h1 { font-size: 21px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  header p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .badge {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--cyan); color: var(--cyan); background: rgba(57, 197, 207, 0.1);
+  }
+  .badge.green { border-color: var(--green); color: var(--green); background: rgba(63, 185, 80, 0.12); }
+  .badge.amber { border-color: var(--amber); color: var(--amber); background: rgba(210, 153, 34, 0.12); }
+  .badge.red { border-color: var(--red); color: var(--red); background: rgba(248, 81, 73, 0.12); }
+  .badge.purple { border-color: var(--purple); color: var(--purple); background: rgba(188, 140, 255, 0.12); }
+  .badge.blue { border-color: var(--blue); color: var(--blue); background: rgba(88, 166, 255, 0.12); }
+
+  .nav-links { display: flex; gap: 8px; flex-wrap: wrap; }
+  .nav-links a, .nav-links button {
+    text-decoration: none;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    padding: 7px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .nav-links a:hover, .nav-links button:hover { border-color: var(--blue); color: var(--blue); }
+
+  main { max-width: 1380px; margin: 0 auto; padding: 24px 28px 64px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 18px 22px; margin-bottom: 20px;
+  }
+  .card h2 { font-size: 16px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+  .sub { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+
+  .svg-wrap {
+    width: 100%; overflow-x: auto; background: #0b0f16;
+    border: 1px solid var(--border); border-radius: 8px; padding: 14px;
+  }
+
+  /* Layer blocks */
+  .layer-band {
+    border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px;
+    background: linear-gradient(180deg, rgba(28,34,43,0.65) 0%, rgba(22,27,34,0.9) 100%);
+  }
+  .layer-head {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+    margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+  }
+  .layer-title { font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .wp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  @media (max-width: 520px) { .wp-grid { grid-template-columns: 1fr; } }
+
+  .wp {
+    background: #0f141c; border: 1px solid var(--border); border-left: 4px solid var(--blue);
+    border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .wp.green { border-left-color: var(--green); }
+  .wp.amber { border-left-color: var(--amber); }
+  .wp.purple { border-left-color: var(--purple); }
+  .wp.red { border-left-color: var(--red); }
+  .wp.cyan { border-left-color: var(--cyan); }
+
+  .wp-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  .wp-top h3 { font-size: 14px; font-weight: 700; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; }
+  .file-tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: #161b22; border: 1px solid var(--border); color: var(--cyan);
+    padding: 2px 7px; border-radius: 4px; font-size: 11px;
+  }
+  .wp ul { padding-left: 18px; font-size: 13px; color: #c9d1d9; }
+  .wp ul li { margin-bottom: 4px; }
+  .wp-foot {
+    margin-top: auto; padding-top: 10px; border-top: 1px dashed var(--border);
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  .copy-btn {
+    background: rgba(88, 166, 255, 0.14); color: var(--blue); border: 1px solid var(--blue);
+    padding: 5px 11px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .copy-btn:hover { background: rgba(88, 166, 255, 0.25); }
+  .copy-btn.copied { border-color: var(--green); color: var(--green); background: rgba(63, 185, 80, 0.18); }
+
+  /* Chaos matrix */
+  .chaos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+  .chaos-card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px;
+  }
+  .chaos-card h4 { font-size: 13px; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 6px; }
+  .chaos-card p { font-size: 12px; color: #c9d1d9; }
+  .chaos-card .trigger { margin-top: 6px; font-size: 11px; color: var(--amber); font-family: ui-monospace, monospace; }
+
+  /* API table */
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #1c222b; color: var(--blue); }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    background: #0b0f16; padding: 1px 5px; border-radius: 4px; color: var(--cyan); font-size: 12px;
+  }
+
+  .callout {
+    background: rgba(210, 153, 34, 0.08); border: 1px solid var(--amber); border-radius: 8px;
+    padding: 12px 16px; font-size: 13px; margin-bottom: 16px;
+  }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; border-top: 1px solid var(--border); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>
+      <span>Factocity · 分层施工计划</span>
+      <span class="badge purple">给 DeepSeek 总经理派工用</span>
+      <span class="badge green">零冲突文件边界</span>
+    </h1>
+    <p>核心目标：打通「河童模拟器 ⇄ Python 看板后端」实时发号联动 + 彻底重构工人真实扫码/囤积/搬运/混乱行为树</p>
+  </div>
+  <div class="nav-links">
+    <a href="../Human-AI/index.html">← 返回系统共识蓝图</a>
+    <button onclick="copyAllDispatch()">📋 复制总经理总调度指令</button>
+  </div>
+</header>
+
+<main>
+  <!-- 总经理注意事项 -->
+  <div class="callout">
+    <strong>给 DeepSeek 主代理（总经理）的派工纪律（对齐 <code>AGENT.md</code>）：</strong><br/>
+    1. 严格按 <strong>Layer 0 → Layer 1 → Layer 2 → Layer 3</strong> 的依赖顺序派发子代理；同一 Layer 内的工作包（WP）<strong>文件目录完全隔离，可并行派发</strong>。<br/>
+    2. 每个子代理派工时必须明确提醒：<strong>优先用代码编辑工具，禁止拿 shell 瞎 grep/sed/cat；改完后只跑自己的单元测试/编译验收</strong>。<br/>
+    3. <code>docs/Human/</code> 严禁写入；<code>docs/Human-AI/</code> 严禁放 <code>.md</code>。
+  </div>
+
+  <!-- 依赖拓扑图 -->
+  <div class="card">
+    <h2>一、施工分层依赖图（DAG 调度总览）</h2>
+    <p class="sub">先冻结契约（L0），再让 Python 后端与 Kotlin 底座并行起飞（L1），接着集中火力精修人物真实行为与混乱逻辑（L2），最后前端双视图联动 + 整班验收（L3）。</p>
+    <div class="svg-wrap">
+      <svg viewBox="0 0 1120 310" width="100%" style="min-width:860px;height:auto;">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+          </marker>
+        </defs>
+        <!-- Layer columns -->
+        <rect x="16" y="16" width="215" height="278" rx="10" fill="#131922" stroke="#30363d"/>
+        <text x="123" y="42" text-anchor="middle" fill="#39c5cf" font-size="13" font-weight="700">Layer 0 · 契约冻结</text>
+
+        <rect x="260" y="16" width="275" height="278" rx="10" fill="#131922" stroke="#30363d"/>
+        <text x="397" y="42" text-anchor="middle" fill="#3fb950" font-size="13" font-weight="700">Layer 1 · 双引擎并行</text>
+
+        <rect x="565" y="16" width="260" height="278" rx="10" fill="#1b1512" stroke="#d29922"/>
+        <text x="695" y="42" text-anchor="middle" fill="#d29922" font-size="13" font-weight="700">Layer 2 · 人物灵魂重构 ★重点</text>
+
+        <rect x="855" y="16" width="248" height="278" rx="10" fill="#131922" stroke="#30363d"/>
+        <text x="979" y="42" text-anchor="middle" fill="#bc8cff" font-size="13" font-weight="700">Layer 3 · 前端与验收并行</text>
+
+        <!-- WP-0 -->
+        <rect x="32" y="100" width="183" height="110" rx="8" fill="#0d1b2a" stroke="#39c5cf" stroke-width="2"/>
+        <text x="123" y="128" text-anchor="middle" fill="#39c5cf" font-size="13" font-weight="700">WP-0 · 契约与配置</text>
+        <text x="123" y="150" text-anchor="middle" fill="#e6edf3" font-size="11">API Schema 冻结</text>
+        <text x="123" y="168" text-anchor="middle" fill="#8b949e" font-size="11">factory.json 字段扩充</text>
+        <text x="123" y="186" text-anchor="middle" fill="#8b949e" font-size="11">cast.json 性格/资质参数</text>
+
+        <!-- WP-1 -->
+        <rect x="278" y="62" width="240" height="100" rx="8" fill="#0f1f17" stroke="#3fb950" stroke-width="2"/>
+        <text x="398" y="88" text-anchor="middle" fill="#3fb950" font-size="13" font-weight="700">WP-1 · Python 看板后端</text>
+        <text x="398" y="109" text-anchor="middle" fill="#e6edf3" font-size="11">backend/ (FastAPI + SQLite)</text>
+        <text x="398" y="127" text-anchor="middle" fill="#8b949e" font-size="11">外部时钟 / 发号器 / enable=0</text>
+        <text x="398" y="145" text-anchor="middle" fill="#8b949e" font-size="11">署名污染 / 丢件3次 / 班长操控</text>
+
+        <!-- WP-2 -->
+        <rect x="278" y="178" width="240" height="100" rx="8" fill="#101a2a" stroke="#58a6ff" stroke-width="2"/>
+        <text x="398" y="204" text-anchor="middle" fill="#58a6ff" font-size="13" font-weight="700">WP-2 · 模拟器实物与联机层</text>
+        <text x="398" y="225" text-anchor="middle" fill="#e6edf3" font-size="11">KanbanClient.kt + PhysicalPart</text>
+        <text x="398" y="243" text-anchor="middle" fill="#8b949e" font-size="11">unscannedOut 堆积区 / 废料框</text>
+        <text x="398" y="261" text-anchor="middle" fill="#8b949e" font-size="11">--kanban-url 同步拿码 / 离线降级</text>
+
+        <!-- WP-3 -->
+        <rect x="582" y="88" width="226" height="145" rx="8" fill="#21180d" stroke="#d29922" stroke-width="2"/>
+        <text x="695" y="114" text-anchor="middle" fill="#d29922" font-size="13" font-weight="700">WP-3 · 人物扫码与混乱 AI</text>
+        <text x="695" y="136" text-anchor="middle" fill="#e6edf3" font-size="11">先囤积后批量扫出库</text>
+        <text x="695" y="154" text-anchor="middle" fill="#e6edf3" font-size="11">物理搬运 + 下游扫入库</text>
+        <text x="695" y="172" text-anchor="middle" fill="#e6edf3" font-size="11">漏扫 / 刷空气 / 半路弃件丢件</text>
+        <text x="695" y="190" text-anchor="middle" fill="#e6edf3" font-size="11">借卡代扫 / 挑次品送 ST10 返修</text>
+        <text x="695" y="208" text-anchor="middle" fill="#f85149" font-size="11">看板断网发懵气泡 WAITING_LABEL</text>
+
+        <!-- WP-4 -->
+        <rect x="872" y="62" width="214" height="100" rx="8" fill="#1b1426" stroke="#bc8cff" stroke-width="2"/>
+        <text x="979" y="88" text-anchor="middle" fill="#bc8cff" font-size="13" font-weight="700">WP-4 · 前端双视图联动</text>
+        <text x="979" y="109" text-anchor="middle" fill="#e6edf3" font-size="11">frontend/ 白布 + 看板面板</text>
+        <text x="979" y="127" text-anchor="middle" fill="#8b949e" font-size="11">扫码光束 / 堆积角标 / 告警灯</text>
+        <text x="979" y="145" text-anchor="middle" fill="#8b949e" font-size="11">班长复活 / 点检-1 / 质检按钮</text>
+
+        <!-- WP-5 -->
+        <rect x="872" y="178" width="214" height="100" rx="8" fill="#1a1216" stroke="#f85149" stroke-width="2"/>
+        <text x="979" y="204" text-anchor="middle" fill="#f85149" font-size="13" font-weight="700">WP-5 · 联调与整班验收</text>
+        <text x="979" y="225" text-anchor="middle" fill="#e6edf3" font-size="11">scripts/dev_all.sh 一键启动</text>
+        <text x="979" y="243" text-anchor="middle" fill="#8b949e" font-size="11">整班 08:00–17:30 自动化回归</text>
+        <text x="979" y="261" text-anchor="middle" fill="#8b949e" font-size="11">验证7大核心指标不死锁</text>
+
+        <!-- Edges -->
+        <line x1="215" y1="135" x2="276" y2="112" stroke="#58a6ff" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="215" y1="175" x2="276" y2="225" stroke="#58a6ff" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="518" y1="228" x2="580" y2="175" stroke="#58a6ff" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="518" y1="112" x2="870" y2="105" stroke="#58a6ff" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+        <line x1="808" y1="145" x2="870" y2="120" stroke="#58a6ff" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="808" y1="185" x2="870" y2="225" stroke="#58a6ff" stroke-width="2" marker-end="url(#arr)"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- 重点：人物真实行为与现实混乱设计 -->
+  <div class="card">
+    <h2>二、最核心改造：真实工厂人物行为与混乱场景矩阵（WP-3 核心需求）</h2>
+    <p class="sub">把当前 <code>World.kt</code> 里“做完瞬时计数 +1”的假逻辑，升级为带真实物理工件、扫码耗时、囤积习惯与人性弱点的行为机：</p>
+    <div class="chaos-grid">
+      <div class="chaos-card">
+        <h4>1. 先囤积，再批量扫码出库 <span class="badge amber">核心习惯</span></h4>
+        <p>工站加工完成的物理工件先堆在 <code>unscannedOut</code>（未扫码堆积区），不会每做 1 个就立刻扫码。当堆积量达到工人习惯阈值（如 3~6 件）、或距离午休/下班只剩 5 分钟、或下游催料时，工人切入 <code>exec="scanning"</code>，手持扫码枪逐件 <code>POST /scan/out</code> 拿条码并贴标，每件消耗 1.5~2.5 模拟秒。</p>
+        <div class="trigger">状态: unscannedOut -> scanning -> outBuf(带 serial_no)</div>
+      </div>
+
+      <div class="chaos-card">
+        <h4>2. 物理搬运 + 下游扫入库枪 <span class="badge blue">必做闭环</span></h4>
+        <p>搬运工（或顺手帮忙的工友）走到上游 <code>work_pos</code> 拾取带真实 <code>serial_no</code> 的工件（最多抱 4 件），走到下游 <code>work_pos</code> 后切入 <code>exec="scanning_in"</code>，逐件调用 <code>POST /scan/in</code>（看板记 <code>enable=0</code> 并污染署名池），再把实物放入下游 <code>inBuf</code>。</p>
+        <div class="trigger">状态: carrying(serials[]) -> scanning_in -> 下游 inBuf</div>
+      </div>
+
+      <div class="chaos-card">
+        <h4>3. 半路尿急/抽烟/摸鱼 → 丢件 <span class="badge red">触发丢件</span></h4>
+        <p>搬运工刚把带码工件从上游扫出库拿在手里，半路触发 <code>toilet / smoke / slack</code> 意图，直接把工件随手搁在走廊/货架旁（进入 <code>droppedParts</code>），人跑去摸鱼。工件滞留超过全局产线有效工时阈值，看板爆<strong>丢件警报</strong>；班组长 W01 巡检发现后复活（最多 3 次，第 3 次必须亲自限时送入下游）。</p>
+        <div class="trigger">触发: carrier interrupt -> dropped -> lost_alert -> W01 revive</div>
+      </div>
+
+      <div class="chaos-card">
+        <h4>4. 漏扫入库直接开装 → 负库存 <span class="badge red">不诚信警报</span></h4>
+        <p>急躁/粗心工人（按性格概率 3%~8%）或忙乱交接班时，搬运工放完实物忘了扫 <code>/scan/in</code>，或者工位工人直接顺手抓未扫码原料组装。等到成品扫出库扣料时，看板输入缓存变负数（<code>-1</code>），立刻触发<strong>不诚信警报</strong>，召唤班长 W01 走过来核账纠偏。</p>
+        <div class="trigger">触发: skip /scan/in -> /scan/out 扣成 -1 -> dishonesty_alert</div>
+      </div>
+
+      <div class="chaos-card">
+        <h4>5. 摸鱼工人刷“空气件”骗计件 <span class="badge red">人性博弈</span></h4>
+        <p>高摸鱼人设（如 W19 因幡帝）在批量扫码时，有极小概率多按一次扫码枪，调用 <code>POST /scan/out</code> 凭空拿到一个无实物的空气码。若不流向下游则卡在输出区报<strong>丢件</strong>；若把空气码骗扫进下游，则下游留下永久正数死库存，等班长 W01 点检发现后手动 <code>-1</code> 交报告扣钱。</p>
+        <div class="trigger">触发: phantom /scan/out -> 丢件 OR 班长点检扣款</div>
+      </div>
+
+      <div class="chaos-card">
+        <h4>6. 借卡代扫 / 交接忘刷 NFC <span class="badge purple">HSE 统计</span></h4>
+        <p>实习生（W25/W26）或无特定资质的工人去代班操作时，没有刷自己的卡，而是借用旁人 NFC 工牌扫码；或无证硬刷自己工牌。看板后端记录 HSE 越权统计告警，暴露真实产线的代刷乱象。</p>
+        <div class="trigger">触发: worker_id != certified_ops -> hse_stat_alert</div>
+      </div>
+
+      <div class="chaos-card">
+        <h4>7. 隐蔽次品流转 + ST10 妹红返修 <span class="badge green">质检闭环</span></h4>
+        <p>上游工位在分心/临近下班时，以小概率产出带 <code>defect=true</code>（区分 <code>supplier</code> 隐蔽来料损坏 vs <code>skill</code> 工艺裂缝）的实物。下游组装发现后丢进工位旁废料框，班长 W01 巡到后调用看板复活送检（原站输入缓存 <code>-1</code>），搬去 <strong>ST10 返修站（W22 妹红）</strong>：修好打标 <code>修复x1</code> 回流，修不好报废定责+申诉。</p>
+        <div class="trigger">触发: defect -> discarded -> W01 revive(-1) -> ST10 repair/scrap</div>
+      </div>
+
+      <div class="chaos-card">
+        <h4>8. 看板断网 / 打标机不出码发懵 <span class="badge">防呆保护</span></h4>
+        <p>联动模式下，若 Python 看板后端宕机或请求超时，工人拿不到 <code>serial_no</code>，无法完成出库贴标，立即进入 <code>WAITING_LABEL</code> 状态，在画布上举气泡 <em>“看板连不上，打标机出不了码啊！”</em>，待后端恢复后自动重试继续干活。</p>
+        <div class="trigger">触发: HTTP timeout/5xx -> WAITING_LABEL -> 自动恢复</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 联动接口契约 -->
+  <div class="card">
+    <h2>三、模拟器 ⇄ Python 看板后端 联动契约（Layer 0 冻结标准）</h2>
+    <p class="sub">所有接口均携带模拟器的 <code>sim_time</code>（秒/时间戳），后端彻底无内部时钟概念。</p>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:200px;">端点</th>
+          <th style="width:120px;">调用方</th>
+          <th>请求核心字段</th>
+          <th>响应与副作用</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>POST /api/v1/clock</code></td>
+          <td>模拟器 (每10模拟秒或班次切换)</td>
+          <td><code>sim_sec, sim_time, speed, line_active</code></td>
+          <td>推进后端外部时钟；仅当 <code>line_active=true</code> 时累加所有输出缓存的丢件计时并触发超时告警。</td>
+        </tr>
+        <tr>
+          <td><code>POST /api/v1/scan/out</code></td>
+          <td>模拟器 (工人扫码出库/批量逐件)</td>
+          <td><code>station_id, worker_id, nfc_id, item_type, sim_sec, is_phantom?</code></td>
+          <td><strong>同步返回 <code>{"serial_no": "SHELL_0000001A", "alerts": [...]}</code></strong>；按 BOM 扣减输入缓存（允许扣负触发不诚信警报）；若输入缓存归 0 则清空对应污染池；新成品继承当前污染名单。</td>
+        </tr>
+        <tr>
+          <td><code>POST /api/v1/scan/in</code></td>
+          <td>模拟器 (搬运到达扫入库)</td>
+          <td><code>station_id, worker_id, serial_no, sim_sec</code></td>
+          <td>从上游输出缓存移出；若工站 <code>deactivate_on_in=true</code> 则置 <code>enable=0</code>（归档留底），输入缓存计数 +1 并将其经手人并入污染集合。</td>
+        </tr>
+        <tr>
+          <td><code>POST /api/v1/supervisor/revive</code></td>
+          <td>模拟器 W01 或 前端班长面板</td>
+          <td><code>serial_no, mode("lost"|"qa"), from_station?, operator_id, sim_sec</code></td>
+          <td><code>lost</code> 模式：复活次数 +1，达 3 次标记“班长限时亲自入库”，再超时升级管理层；<code>qa</code> 模式：原站输入缓存 <code>-1</code>，工件 <code>enable=1</code> 进入 ST10 质检输入缓存。</td>
+        </tr>
+        <tr>
+          <td><code>POST /api/v1/supervisor/spot_check</code></td>
+          <td>模拟器 W01 或 前端班长面板</td>
+          <td><code>station_id, item_type, delta(-1), accountable_worker_id, report, sim_sec</code></td>
+          <td>班长点检发现空气件/账实不符手动 <code>-1</code>，强制落盘报告并记录扣款责任人（缺省扣班长）。</td>
+        </tr>
+        <tr>
+          <td><code>POST /api/v1/qa/resolve</code></td>
+          <td>模拟器 ST10 或 前端质检面板</td>
+          <td><code>serial_no, result("repaired"|"scrapped"), fault_type("labor"|"skill"), sim_sec</code></td>
+          <td><code>repaired</code>：<code>repair_count + 1</code>（打标 <code>修复xN</code>）回流；<code>scrapped</code>：终态报废，区分隐蔽损坏不扣钱 vs 技术疏忽扣钱并生成申诉单。</td>
+        </tr>
+        <tr>
+          <td><code>GET /api/v1/kanban/state</code> &amp; <code>/stream</code></td>
+          <td>前端看板</td>
+          <td>无（SSE 推流）</td>
+          <td>推送工站双缓冲账本、署名污染池、活跃告警列表、计件与扣款统计、最近 <code>enable=0</code> 归档查询接口。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- 分层任务拆解（带复制派工按钮） -->
+  <div class="card">
+    <h2>四、可派发子代理工作包（Work Packages · 点击按钮直接复制给子代理）</h2>
+    <p class="sub">每个工作包均写明：<strong>只允许改动的文件范围</strong>、<strong>核心任务</strong>、<strong>验收命令</strong>，彻底避免子代理互相覆盖代码。</p>
+
+    <!-- LAYER 0 -->
+    <div class="layer-band">
+      <div class="layer-head">
+        <div class="layer-title"><span class="badge">Layer 0</span> 契约与配置冻结（必须最先完成，1 个子代理）</div>
+        <span style="font-size:12px;color:var(--muted);">完成后同时解锁 WP-1 与 WP-2</span>
+      </div>
+      <div class="wp-grid">
+        <div class="wp cyan">
+          <div class="wp-top">
+            <h3>WP-0 · 接口契约与配置文件扩充</h3>
+            <span class="badge">前置串行</span>
+          </div>
+          <div class="meta-row">
+            <span class="file-tag">config/factory.json</span>
+            <span class="file-tag">config/cast.json</span>
+            <span class="file-tag">docs/AI/联动契约_v1.md</span>
+          </div>
+          <ul>
+            <li>在 <code>config/factory.json</code> 每个 station 新增：<code>deactivate_on_in</code>（ST01/ST10 为 <code>false</code>，其余 <code>true</code>）、<code>lost_timeout_sec</code>（默认 300 模拟秒）、<code>batch_scan_min/max</code>（如 2~5 件）。</li>
+            <li>在 <code>config/cast.json</code> 为 16 名角色补充：<code>certified_stations[]</code>（HSE 资质）、<code>batch_habit</code>（囤积倾向）、<code>skip_scan_prob</code>（漏扫概率）、<code>phantom_prob</code>（刷空气概率，W19 略高）、<code>defect_prob</code>（失误出次品概率）。</li>
+            <li>在 <code>docs/AI/联动契约_v1.md</code> 冻结上面 7 个 HTTP JSON 请求/响应字段与错误码，供 WP-1 / WP-2 / WP-4 严格对齐。</li>
+          </ul>
+          <div class="wp-foot">
+            <span style="font-size:11px;color:var(--green);">验收：JSON 校验通过 + 现有模拟器 <code>--list</code> 兼容不报错</span>
+            <button class="copy-btn" onclick="copyPrompt(this, 'wp0')">📋 复制 WP-0 派工单</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 1 -->
+    <div class="layer-band">
+      <div class="layer-head">
+        <div class="layer-title"><span class="badge green">Layer 1</span> 双引擎并行开发（2 个子代理同时开工，目录完全隔离）</div>
+        <span style="font-size:12px;color:var(--muted);">WP-1 仅动 backend/，WP-2 仅动 simulator/</span>
+      </div>
+      <div class="wp-grid">
+        <div class="wp green">
+          <div class="wp-top">
+            <h3>WP-1 · Python 物流看板后端（FastAPI + SQLite）</h3>
+            <span class="badge green">并行 A</span>
+          </div>
+          <div class="meta-row">
+            <span class="file-tag">backend/app.py</span>
+            <span class="file-tag">backend/engine.py</span>
+            <span class="file-tag">backend/db.py</span>
+            <span class="file-tag">backend/tests/</span>
+          </div>
+          <ul>
+            <li>搭建 Python FastAPI 服务（默认端口 <code>8000</code>），启动时读取 <code>config/factory.json</code> 与 <code>config/cast.json</code>。</li>
+            <li>实现<strong>无内部时钟引擎</strong>：仅接受 <code>POST /api/v1/clock</code> 与事件 <code>sim_sec</code>；全局 <code>line_active=true</code> 时累加输出缓存滞留时间。</li>
+            <li>实现十六进制发号器（如 <code>SHELL_00000001</code>）、SQLite 持久化表（<code>items</code> 含 <code>enable=0/1</code>、<code>taint_pools</code>、<code>alerts</code>、<code>audit_logs</code>、<code>piecework_wages</code>）。</li>
+            <li>实现 Q1–Q13 全部规则：署名污染与归零自动清空、负库存不诚信警报、丢件 3 次复活升级管理层、班长点检 <code>-1</code> 强制报告、ST10 修复 <code>修复xN</code> &amp; 报废双口径定责、HSE 统计告警。</li>
+            <li>提供 <code>GET /api/v1/kanban/state</code>、<code>GET /api/v1/kanban/stream</code>（SSE）和 <code>GET /api/v1/items/{serial_no}</code>（拆机溯源查询）。</li>
+          </ul>
+          <div class="wp-foot">
+            <span style="font-size:11px;color:var(--green);">验收：<code>pytest backend/tests</code> 覆盖全部 13 条规则全绿</span>
+            <button class="copy-btn" onclick="copyPrompt(this, 'wp1')">📋 复制 WP-1 派工单</button>
+          </div>
+        </div>
+
+        <div class="wp">
+          <div class="wp-top">
+            <h3>WP-2 · Kotlin 模拟器实物化与看板联机底座</h3>
+            <span class="badge blue">并行 B</span>
+          </div>
+          <div class="meta-row">
+            <span class="file-tag">simulator/.../Config.kt</span>
+            <span class="file-tag">simulator/.../KanbanClient.kt</span>
+            <span class="file-tag">simulator/.../Main.kt</span>
+            <span class="file-tag">simulator/.../PartModel.kt</span>
+          </div>
+          <ul>
+            <li>在 <code>Config.kt</code> 解析 WP-0 新增的工站与人物配置字段（保持向后兼容）。</li>
+            <li>新增 <code>PartModel.kt</code>：定义 <code>PhysicalPart(serialNo: String?, type: String, ownerId: String, defect: Boolean, defectCause: String?, repairedCount: Int, isPhantom: Boolean)</code>。</li>
+            <li>新增 <code>KanbanClient.kt</code>（JDK 21 内置 <code>java.net.http.HttpClient</code> keep-alive，无需额外依赖）：封装 <code>syncClock / scanOut / scanIn / supervisorRevive / spotCheck / qaResolve</code>；支持 <code>--kanban-url</code> 参数，不传则走本地离线降级发号。</li>
+            <li>改造 <code>StationSim</code>：拆分 <code>unscannedOut: MutableList&lt;PhysicalPart&gt;</code>（未扫码堆积区）、<code>outParts: MutableList&lt;PhysicalPart&gt;</code>（已扫码输出缓存）、<code>discardedDefects: MutableList&lt;PhysicalPart&gt;</code>（废料框）。</li>
+          </ul>
+          <div class="wp-foot">
+            <span style="font-size:11px;color:var(--green);">验收：<code>gradle installDist</code> 通过 + <code>--headless --until 09:00</code> 无异常</span>
+            <button class="copy-btn" onclick="copyPrompt(this, 'wp2')">📋 复制 WP-2 派工单</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 2 -->
+    <div class="layer-band" style="border-color: var(--amber);">
+      <div class="layer-head">
+        <div class="layer-title"><span class="badge amber">Layer 2 ★最重点</span> 河童人物扫码、搬运与真实混乱 AI 重构（1 个专职子代理）</div>
+        <span style="font-size:12px;color:var(--amber);">依赖 WP-2 完成，专注打磨 World.kt 人物逻辑</span>
+      </div>
+      <div class="wp-grid">
+        <div class="wp amber">
+          <div class="wp-top">
+            <h3>WP-3 · WorkerAgent 行为树重构（8 大现实场景）</h3>
+            <span class="badge amber">核心攻坚</span>
+          </div>
+          <div class="meta-row">
+            <span class="file-tag">simulator/.../World.kt</span>
+          </div>
+          <ul>
+            <li><strong>批量囤积扫码出库</strong>：加工完毕工件进入 <code>unscannedOut</code>；达到工人 <code>batch_habit</code> 阈值或临近午休/下班前 5 分钟，工人进入 <code>exec="scanning"</code>，逐件调用 <code>KanbanClient.scanOut</code> 拿到真实 <code>serialNo</code> 并移入 <code>outParts</code>（每件耗时 1.5~2.5s，冒气泡“扫码打标 2/4”）。</li>
+            <li><strong>真实物理搬运 + 下游扫入库</strong>：<code>TransferJob</code> 携带具体 <code>PhysicalPart</code>（含 <code>serialNo</code>），搬运工送到下游 <code>work_pos</code> 后切 <code>exec="scanning_in"</code> 调用 <code>KanbanClient.scanIn</code>。</li>
+            <li><strong>现实混乱事件全覆盖</strong>：① 按概率漏扫 <code>scanIn</code> 直接组装触发负库存；② W19 等摸鱼人设极小概率刷空气件；③ 搬运途中尿急/抽烟/摸鱼搁置带码件触发丢件；④ 无资质/实习生代扫触发 HSE 统计；⑤ 分心产出隐蔽次品 → 下游挑出丢废料框 → W01 班长巡检复活送 ST10 → W22 妹红返修（<code>修复x1</code> 回流）或报废定责。</li>
+            <li><strong>看板断网发懵</strong>：<code>scanOut</code> 失败/超时时工位暂停出库、工人切 <code>WAITING_LABEL</code> 举气泡“打标机连不上看板！”，后端恢复后自动续传。</li>
+            <li><strong>快照字段扩展</strong>：<code>stations[]</code> 暴露 <code>unscanned_out</code> 与 <code>discarded</code> 数量，<code>workers[]</code> 支持 <code>exec = "scanning" | "scanning_in" | "waiting_label"</code>，保持对现有前端向后兼容。</li>
+          </ul>
+          <div class="wp-foot">
+            <span style="font-size:11px;color:var(--green);">验收：联机跑完 08:00–17:30 整班无死锁，JSONL 记录完整扫码/丢件/返修事件</span>
+            <button class="copy-btn" onclick="copyPrompt(this, 'wp3')">📋 复制 WP-3 派工单</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LAYER 3 -->
+    <div class="layer-band">
+      <div class="layer-head">
+        <div class="layer-title"><span class="badge purple">Layer 3</span> 前端双视图可视化 + 端到端联调验收（2 个子代理并行）</div>
+        <span style="font-size:12px;color:var(--muted);">WP-4 仅动 frontend/，WP-5 仅动 scripts/ 与 tests/</span>
+      </div>
+      <div class="wp-grid">
+        <div class="wp purple">
+          <div class="wp-top">
+            <h3>WP-4 · 前端白布升级 + 物流看板操控台</h3>
+            <span class="badge purple">并行 A</span>
+          </div>
+          <div class="meta-row">
+            <span class="file-tag">frontend/vite.config.ts</span>
+            <span class="file-tag">frontend/src/draw.ts</span>
+            <span class="file-tag">frontend/src/useKanban.ts</span>
+            <span class="file-tag">frontend/src/components/KanbanPanel.tsx</span>
+          </div>
+          <ul>
+            <li>在 <code>vite.config.ts</code> 新增代理 <code>/api/v1</code> → <code>http://127.0.0.1:8000</code>。</li>
+            <li>在 <code>draw.ts</code> 增强可视化：工位右上角显示「未扫码堆积」黄色角标、工人 <code>scanning</code> 时画红色扫码枪激光线、搬运小方块显示简短编码后 4 位、<code>waiting_label</code> 显示离线叹号。</li>
+            <li>新增 <code>useKanban.ts</code>（订阅 <code>/api/v1/kanban/stream</code> SSE）与右侧可折叠 <code>KanbanPanel.tsx</code>：展示各工站账面双缓冲、<strong>署名污染名单</strong>、实时丢件/负库存/HSE 告警流，以及班长一键「复活丢件 / 点检 -1 / 拆机查旧码」按钮。</li>
+          </ul>
+          <div class="wp-foot">
+            <span style="font-size:11px;color:var(--green);">验收：<code>pnpm build</code> 零 TypeScript 报错 + 浏览器双源 LIVE 刷新</span>
+            <button class="copy-btn" onclick="copyPrompt(this, 'wp4')">📋 复制 WP-4 派工单</button>
+          </div>
+        </div>
+
+        <div class="wp red">
+          <div class="wp-top">
+            <h3>WP-5 · 一键启动脚本与整班端到端回归验收</h3>
+            <span class="badge red">并行 B</span>
+          </div>
+          <div class="meta-row">
+            <span class="file-tag">scripts/dev_all.sh</span>
+            <span class="file-tag">scripts/e2e_verify.py</span>
+          </div>
+          <ul>
+            <li>编写 <code>scripts/dev_all.sh</code>：一键拉起 Python 看板后端（:8000）→ 等待 <code>/health</code> 就绪 → 拉起 Kotlin 模拟器（:8787 <code>--kanban-url http://127.0.0.1:8000</code>）→ 拉起 Vite 前端（:5173），Ctrl+C 优雅清理全部子进程。</li>
+            <li>编写 <code>scripts/e2e_verify.py</code>：以 <code>--speed 10</code> 联机跑完一整班，自动校验 7 条硬指标：
+              ① 后端发号数 == 模拟器产出扫码数；② 存在批量扫码记录；③ 署名污染池出现过归 0 清空；④ 至少触发并处理 1 次丢件/负库存/返修事件；⑤ 拆机查询 <code>enable=0</code> 归档成功；⑥ 断网再恢复后模拟器不崩溃；⑦ 全班产出 &gt; 0 且无永久死锁。
+            </li>
+          </ul>
+          <div class="wp-foot">
+            <span style="font-size:11px;color:var(--green);">验收：<code>python3 scripts/e2e_verify.py</code> 7/7 项全部 PASS</span>
+            <button class="copy-btn" onclick="copyPrompt(this, 'wp5')">📋 复制 WP-5 派工单</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  Factocity · docs/AI/construction_plan.html · 本目录严禁 .md 文件 · 专为 DeepSeek 总经理分层派工设计
+</footer>
+
+<script>
+const PROMPTS = {
+  all: `你是 DeepSeek 主代理（总经理，遵循 AGENT.md 规则）。请严格按 docs/AI/construction_plan.html 的 4 层计划分批派发子代理实施，不要自己一把梭写全部代码：
+1. 先派 WP-0（契约与配置冻结），验收通过后再继续。
+2. 并行派发 WP-1（backend/ Python 看板后端）与 WP-2（simulator/ 实物与联机底座），二者目录完全隔离。
+3. WP-2 完成后，派发 WP-3（重构 World.kt 人物扫码、批量囤积、物理搬运与 8 大现实混乱场景）。
+4. WP-1 与 WP-3 完成后，并行派发 WP-4（frontend/ 双视图联动）与 WP-5（一键启动与整班 E2E 验收）。
+提醒每个子代理：优先用代码编辑工具，不要用 shell 瞎 grep/sed/cat；不得写入 docs/Human/，不得在 docs/Human-AI/ 放 .md。`,
+
+  wp0: `【子代理任务 WP-0：契约冻结与配置扩充】
+先阅读 docs/Human-AI/index.html 与 docs/AI/construction_plan.html，再只修改以下文件：
+1. config/factory.json：给每个 station 增加 deactivate_on_in（ST01/ST10 为 false，其余 true）、lost_timeout_sec（默认 300）、batch_scan_min/max（如 2/5）。
+2. config/cast.json：给 16 名角色增加 certified_stations、batch_habit、skip_scan_prob、phantom_prob（W19 略高）、defect_prob。
+3. docs/AI/联动契约_v1.md：冻结 7 个 HTTP JSON 端点（/api/v1/clock, /scan/out, /scan/in, /supervisor/revive, /supervisor/spot_check, /qa/resolve, /kanban/state & /stream）的精确字段与错误码。
+约束：优先使用代码编辑工具；保持现有字段向后兼容。验收：JSON 格式合法且现有 simulator --list 正常运行。`,
+
+  wp1: `【子代理任务 WP-1：Python 物流看板后端 (FastAPI + SQLite)】
+先阅读 docs/AI/联动契约_v1.md 与 docs/Human-AI/index.html。你只允许在 backend/ 目录内新建和修改代码，禁止触碰 simulator/ 和 frontend/。
+任务：
+1. 用 FastAPI + SQLite 实现端口 8000 服务，启动时加载 config/factory.json 和 config/cast.json。
+2. 程序内部禁止读取墙上时钟，完全由 POST /api/v1/clock 与事件 sim_sec 推进；仅 line_active=true 时累计丢件超时。
+3. 实现十六进制发号器、enable=0 永久归档、署名污染池（输入缓存归 0 自动清空）、负库存不诚信警报、丢件 3 次复活升级管理层、班长点检 -1 强制报告与责任人、ST10 修复(修复xN)/报废双口径定责、HSE 统计告警、SSE 推流。
+约束：优先用代码编辑工具。验收：编写并跑通 pytest backend/tests，覆盖上述所有核心规则。`,
+
+  wp2: `【子代理任务 WP-2：Kotlin 模拟器实物化与看板联机底座】
+先阅读 docs/AI/联动契约_v1.md 与 simulator/src/main/kotlin/io/factocity/sim/ 现有代码。你只负责 Config.kt、Main.kt 及新增 PartModel.kt、KanbanClient.kt，尽量不要大改 World.kt 人物行为树（留给 WP-3）。
+任务：
+1. Config.kt 解析 WP-0 新增的工站与人物配置字段（缺省值兼容）。
+2. 新增 PartModel.kt：PhysicalPart(serialNo, type, ownerId, defect, defectCause, repairedCount, isPhantom)。
+3. 新增 KanbanClient.kt（使用 JDK 21 内置 java.net.http.HttpClient keep-alive）：封装 clock/scanOut/scanIn/revive/spotCheck/qaResolve；Main.kt 新增 --kanban-url 参数，未传时走离线本地发号降级。
+4. 在 StationSim 预留 unscannedOut、outParts、discardedDefects 实体列表。
+约束：优先用代码编辑工具。验收：gradle installDist 编译通过且 --headless --until 09:00 无异常。`,
+
+  wp3: `【子代理任务 WP-3：河童人物扫码、搬运与 8 大现实混乱 AI 重构（核心重点）】
+先阅读 docs/AI/construction_plan.html 第二节与 simulator/src/main/kotlin/io/factocity/sim/World.kt。你专注改造 World.kt 中的 WorkerAgent 与工站物流循环：
+1. 先堆积再批量扫码出库：完工实物先入 unscannedOut，达到 batch_habit 或临近午休/下班前 5 分钟切 exec="scanning"，逐件调 KanbanClient.scanOut 拿真实 serialNo 移入 outParts（每件耗时 1.5~2.5s）。
+2. 物理搬运 + 下游扫入库：TransferJob 携带具体 PhysicalPart(含 serialNo)，到达下游切 exec="scanning_in" 调 scanIn。
+3. 落地现实混乱：漏扫入库触发负库存；W19 等极小概率刷空气件；搬运途中尿急/抽烟/摸鱼弃置带码件触发丢件；无资质/借卡代扫触发 HSE 统计；分心出次品→下游丢废料框→W01 班长巡检复活送 ST10→W22 妹红返修(修复x1回流)或报废定责；看板断网进入 WAITING_LABEL 举气泡发懵并自动重试恢复。
+4. 快照扩展 unscanned_out/discarded 与新 exec 状态，兼容现有前端。
+验收：编译通过，联机或离线跑完 08:00–17:30 整班无死锁，且日志可见扫码/丢件/返修事件。`,
+
+  wp4: `【子代理任务 WP-4：前端白布升级 + 物流看板操控台】
+先阅读 docs/AI/联动契约_v1.md 与 frontend/src/ 现有代码。你只允许修改 frontend/ 目录。
+任务：
+1. frontend/vite.config.ts 新增 /api/v1 代理到 http://127.0.0.1:8000。
+2. frontend/src/draw.ts 增强画布：绘制工位「未扫码堆积」角标、工人 scanning 扫码激光线、搬运方块后4位编码、waiting_label 离线叹号。
+3. 新增 useKanban.ts（SSE 订阅 /api/v1/kanban/stream）与可折叠 KanbanPanel.tsx：展示工站账面双缓冲、署名污染名单、丢件/不诚信/HSE 告警流，及班长「复活丢件 / 点检 -1 / 拆机查旧码」操作按钮。
+验收：cd frontend && pnpm build 零报错。`,
+
+  wp5: `【子代理任务 WP-5：一键启动脚本与端到端整班验收】
+你只允许在 scripts/ 目录新建脚本，不改业务源码（发现 bug 只汇报给总经理）。
+任务：
+1. 编写 scripts/dev_all.sh：依次启动 backend(:8000) -> 探测 /health -> 启动 simulator(:8787 --kanban-url http://127.0.0.1:8000) -> 启动 frontend(:5173)，Ctrl+C 优雅停止全部进程。
+2. 编写 scripts/e2e_verify.py：拉起 backend 与 simulator(--speed 10)，验证 7 条硬指标：发号数一致、存在批量扫码、署名污染归 0 清空、至少 1 次丢件/负库存/返修闭环、enable=0 拆机查询成功、断网恢复不崩、整班产出 > 0 无死锁。
+验收：执行 python3 scripts/e2e_verify.py 输出 7/7 PASS。`
+};
+
+function copyText(text, btn) {
+  navigator.clipboard.writeText(text).then(() => {
+    if (!btn) return;
+    const old = btn.textContent;
+    btn.textContent = '✅ 已复制';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 1500);
+  });
+}
+function copyPrompt(btn, key) { copyText(PROMPTS[key], btn); }
+function copyAllDispatch() { copyText(PROMPTS.all, event.target); }
+</script>
+</body>
+</html>
