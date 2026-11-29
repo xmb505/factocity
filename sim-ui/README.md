@@ -1,11 +1,11 @@
 # Factocity 前端 · 白布
 
-React 18 + Vite + TypeScript + Canvas2D，单页看板。只做「白布」，不做别的页面、不做登录。
+React 18 + Vite + TypeScript + Canvas2D，单页应用。只做「白布」，不做别的页面、不做登录。
 
 ## 跑起来
 
 ```bash
-cd frontend
+cd sim-ui
 pnpm install
 pnpm dev      # http://127.0.0.1:5173
 pnpm build    # tsc --noEmit && vite build → dist/

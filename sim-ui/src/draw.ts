@@ -1,5 +1,6 @@
 import type { Frame, Snapshot, Station, StationState, Worker } from './types'
 import { FLOWS, GRID, PATROLS, STATION_RECTS, ZONES } from './layout'
+import { nearestStationId, unscannedOf } from './simFlags'
 
 export const CELL = 26
 export const MIN_ZOOM = 0.5
@@ -16,6 +17,10 @@ export interface Hit {
   x: number
   y: number
   r: number
+  /** 命中类型：工人可选中；灭火器只做悬停提示，不改变焦点卡 */
+  kind?: 'worker' | 'ext'
+  /** 灭火器悬停标签（id + name + 今日点检状态） */
+  label?: string
 }
 
 export interface DrawParams {
@@ -42,6 +47,8 @@ const STATE_STYLE: Record<
   UNATTENDED: { fill: 'rgba(148,163,184,0.22)', stroke: '#64748b', chip: '#64748b', label: '无人' },
   FAULT: { fill: 'rgba(239,68,68,0.20)', stroke: '#dc2626', chip: '#dc2626', label: '故障' },
   IDLE: { fill: 'rgba(203,213,225,0.28)', stroke: '#94a3b8', chip: '#94a3b8', label: '待机' },
+  // WP-2：后端熔断/拿不到 SN 的窗口，工站对外显示「离线」
+  WAITING_LABEL: { fill: 'rgba(239,68,68,0.14)', stroke: '#dc2626', chip: '#dc2626', label: '离线' },
 }
 
 /** 料号配色：前端按 type 上色，未知料号走灰 */
@@ -77,6 +84,9 @@ const ROLE_BADGE: Record<string, { txt: string; color: string }> = {
   mentor: { txt: '师', color: '#0f766e' },
   intern: { txt: '实', color: '#d97706' },
 }
+
+/** 扫码光束配色（淡蓝，WP-4 视觉层） */
+const SCAN_RGB = '96,165,250'
 
 /** 视野扇形 / 巡逻线共用配色（lead 黄，其余天蓝） */
 const FOV_RGB: Record<string, string> = { lead: '250,204,21', safety: '56,189,248' }
@@ -383,6 +393,43 @@ export function drawBoard(p: DrawParams): Hit[] {
       }
     }
 
+    // WP-6：当日开工点检标记，挂左上角，不抢右侧「运行/缺料」状态灯
+    if (st.inspected_today === false) {
+      const inspFont = '600 8px "Noto Sans SC", system-ui, sans-serif'
+      const txt = '未检'
+      ctx.font = inspFont
+      const chipW = Math.ceil(ctx.measureText(txt).width) + 9
+      const chipH = 12
+      const zoomGuard = Math.max(0.75, zoom)
+      rr(ctx, X + pad, badgeTop, chipW, chipH, 3)
+      ctx.fillStyle = 'rgba(255,255,255,0.94)'
+      ctx.fill()
+      ctx.strokeStyle = '#cbd5e1'
+      ctx.lineWidth = 1 / zoomGuard
+      ctx.setLineDash([3 / zoomGuard, 2 / zoomGuard])
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.fillStyle = '#94a3b8'
+      ctx.textAlign = 'center'
+      ctx.fillText(txt, X + pad + chipW / 2, badgeTop + 9)
+      ctx.textAlign = 'left'
+    } else if (st.inspected_today === true) {
+      // 已点检：左上角小绿勾（无文字，弱提示）
+      const cx0 = X + pad + 4
+      const cy0 = badgeTop + 5
+      ctx.beginPath()
+      ctx.arc(cx0, cy0, 4.2, 0, Math.PI * 2)
+      ctx.fillStyle = '#16a34a'
+      ctx.fill()
+      ctx.fillStyle = '#fff'
+      ctx.font = '700 6.5px "Noto Sans SC", system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('✓', cx0, cy0 + 0.5)
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'alphabetic'
+    }
+
     // 站名：徽标单独一行，站名整行可用；过长先缩字号再省略
     let nameFont = nameFontBase
     let nameTxt = st.name
@@ -441,6 +488,40 @@ export function drawBoard(p: DrawParams): Hit[] {
       rr(ctx, X + pad, barY, Math.max(2, barW * pr), 4, 2)
       ctx.fillStyle = style.stroke
       ctx.fill()
+    }
+  }
+
+  // ── WP-4 视觉层 B：工站右上角「未扫码堆积」红色角标 ──
+  // 只吃模拟器快照的 unscanned_out（WP-3 扩展）；旧快照没有该字段就不画，不拿输出缓冲冒充。
+  {
+    const minZoom = Math.max(0.7, zoom)
+    for (const st of snap.stations) {
+      const def = STATION_RECTS[st.id]
+      const n = unscannedOf(st)
+      if (!def || n === null || n <= 0) continue
+      const [gx, gy, gw] = def.rect
+      const X = gx * CELL
+      const Y = gy * CELL
+      const W = gw * CELL
+      const txt = n > 99 ? '99+' : String(n)
+      const bh = 15 / minZoom
+      const padX = 4 / minZoom
+      ctx.font = `700 ${10 / minZoom}px "Noto Sans SC", system-ui, sans-serif`
+      const bw = Math.max(bh, ctx.measureText(txt).width + padX * 2)
+      const bx = X + W - bw * 0.62
+      const by = Y - bh * 0.78
+      rr(ctx, bx, by, bw, bh, 4 / minZoom)
+      ctx.fillStyle = '#dc2626'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+      ctx.lineWidth = 1.2 / minZoom
+      ctx.stroke()
+      ctx.fillStyle = '#fff'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(txt, bx + bw / 2, by + bh / 2 + 0.5 / minZoom)
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'alphabetic'
     }
   }
 
@@ -572,8 +653,128 @@ export function drawBoard(p: DrawParams): Hit[] {
     ctx.textBaseline = 'alphabetic'
   }
 
+  // ── WP-6：厂区灭火器（世界坐标：格 → ×CELL，不二次做屏幕变换）──
+  for (const e of snap.extinguishers ?? []) {
+    const pos = e.pos
+    if (!Array.isArray(pos) || pos.length < 2) continue
+    const [gx, gy] = pos
+    if (!Number.isFinite(gx) || !Number.isFinite(gy)) continue
+    const cx = wx(gx + 0.5)
+    const cy = wy(gy + 0.5)
+    const inspected = e.inspected_today === true
+
+    // 落地阴影
+    ctx.beginPath()
+    ctx.ellipse(cx, cy + 9, 8, 2.6, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(15,23,42,0.14)'
+    ctx.fill()
+
+    // 喷管（左上小弯钩）
+    ctx.beginPath()
+    ctx.moveTo(cx - 5, cy - 7)
+    ctx.quadraticCurveTo(cx - 11, cy - 10, cx - 9.5, cy - 14)
+    ctx.strokeStyle = '#991b1b'
+    ctx.lineWidth = 1.8
+    ctx.lineCap = 'round'
+    ctx.stroke()
+    ctx.lineCap = 'butt'
+
+    // 红色瓶体 + 白描边
+    rr(ctx, cx - 5.5, cy - 7, 11, 15, 2.6)
+    ctx.fillStyle = '#dc2626'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+
+    // 顶盖/压把
+    rr(ctx, cx - 2.6, cy - 9.6, 5.2, 3, 1)
+    ctx.fillStyle = '#7f1d1d'
+    ctx.fill()
+
+    // 白色 FE 字样
+    ctx.font = '700 6.5px "Noto Sans SC", system-ui, sans-serif'
+    ctx.fillStyle = '#fff'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('FE', cx, cy + 0.5)
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'alphabetic'
+
+    // 今日点检状态点：灰=未检 / 绿=已检
+    ctx.beginPath()
+    ctx.arc(cx + 6.5, cy - 8, 3.2, 0, Math.PI * 2)
+    ctx.fillStyle = inspected ? '#16a34a' : '#94a3b8'
+    ctx.fill()
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+
+    // id 小标签
+    ctx.font = '600 7px "Noto Sans SC", system-ui, sans-serif'
+    ctx.fillStyle = '#475569'
+    ctx.textAlign = 'center'
+    ctx.fillText(e.id, cx, cy + 16.5)
+    ctx.textAlign = 'left'
+
+    hits.push({
+      id: e.id,
+      x: sx(gx + 0.5),
+      y: sy(gy + 0.5),
+      r: 13,
+      kind: 'ext',
+      label: `${e.id} ${e.name ?? ''} · ${inspected ? '今日已检' : '今日未检'}`,
+    })
+  }
+
   // ── 工人：插值后的位置（缺勤的人不在场，直接跳过） ───────────────────────────────
   const workers = interpolate(p.prev?.snap ?? null, snap, alpha)
+
+  // ── WP-4 视觉层 A：扫码光束（exec=scanning / scanning_in 的人 → 所属工站）──
+  // 淡蓝光带 + 流动虚线，扫码瞬间一眼能看出「谁在刷哪台机器」
+  {
+    const now = performance.now()
+    const minZoom = Math.max(0.7, zoom)
+    for (const w of workers) {
+      if (w.exec !== 'scanning' && w.exec !== 'scanning_in') continue
+      const sid = w.station && STATION_RECTS[w.station] ? w.station : nearestStationId(w.pos)
+      const def = sid ? STATION_RECTS[sid] : undefined
+      if (!def) continue
+      const [rx, ry, rw, rh] = def.rect
+      const x0 = w.pos[0] * CELL
+      const y0 = w.pos[1] * CELL
+      const x1 = (rx + rw / 2) * CELL
+      const y1 = (ry + rh / 2) * CELL
+      const len = Math.hypot(x1 - x0, y1 - y0)
+      if (len < 0.5) continue
+      const pulse = 0.5 + 0.5 * Math.sin(now / 220)
+      ctx.save()
+      ctx.lineCap = 'round'
+      // 宽光带
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(x1, y1)
+      ctx.strokeStyle = `rgba(${SCAN_RGB},${(0.10 + 0.12 * pulse).toFixed(3)})`
+      ctx.lineWidth = 8 / minZoom
+      ctx.stroke()
+      // 核心流动虚线
+      ctx.beginPath()
+      ctx.moveTo(x0, y0)
+      ctx.lineTo(x1, y1)
+      ctx.strokeStyle = `rgba(${SCAN_RGB},0.62)`
+      ctx.lineWidth = 1.7 / minZoom
+      ctx.setLineDash([7 / minZoom, 6 / minZoom])
+      ctx.lineDashOffset = -(now / 34) % (13 / minZoom)
+      ctx.stroke()
+      ctx.setLineDash([])
+      // 扫码头（工人端小光点）
+      ctx.beginPath()
+      ctx.arc(x0, y0, 3 / minZoom, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(56,189,248,${(0.55 + 0.35 * pulse).toFixed(3)})`
+      ctx.fill()
+      ctx.restore()
+    }
+  }
 
   // 视野扇形（在头像之前画，压在地面上）
   for (const w of workers) {
@@ -780,6 +981,46 @@ export function drawBoard(p: DrawParams): Hit[] {
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.fillText(badge.txt, bx, by + 0.5)
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'alphabetic'
+    }
+
+    // WP-4 视觉层 C：写事件失败举牌等看板 → 头像右上角红色叹号
+    if (w.exec === 'waiting_label') {
+      const bx = cx + R * 0.72
+      const by = cy - R * 0.72
+      ctx.beginPath()
+      ctx.arc(bx, by, 7, 0, Math.PI * 2)
+      ctx.fillStyle = '#dc2626'
+      ctx.fill()
+      ctx.strokeStyle = '#fff'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+      ctx.fillStyle = '#fff'
+      ctx.font = '700 10px "Noto Sans SC", system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('!', bx, by + 0.5)
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'alphabetic'
+    }
+
+    // WP-6：正在点检 → 左下角静态「检」角标（头顶气泡沿用原气泡层，不加动画帧）
+    if (w.exec === 'inspecting') {
+      const bx = cx - R * 0.72
+      const by = cy + R * 0.72
+      ctx.beginPath()
+      ctx.arc(bx, by, 7, 0, Math.PI * 2)
+      ctx.fillStyle = '#d97706'
+      ctx.fill()
+      ctx.strokeStyle = '#fff'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+      ctx.fillStyle = '#fff'
+      ctx.font = '700 8.5px "Noto Sans SC", system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText('检', bx, by + 0.5)
       ctx.textAlign = 'left'
       ctx.textBaseline = 'alphabetic'
     }

@@ -67,3 +67,17 @@ export const STATION_RECTS: Record<string, StationDef> = {
   ST09: { id: "ST09", name: '成品仓/OQC', rect: [12, 10, 4, 4] },
   ST10: { id: "ST10", name: '返修/报废', rect: [6, 10, 4, 4] },
 }
+
+/** 各站可点检的品类 = requires ∪ produces（与后端 config/factory.json、engine.Station.types 同口径） */
+export const STATION_ITEMS: Record<string, string[]> = {
+  ST01: ['pcb', 'shell_raw', 'adapter', 'box'],
+  ST02: ['shell_raw', 'shell'],
+  ST03: ['shell', 'shell_ok'],
+  ST04: ['shell_ok', 'pcb', 'router_bare'],
+  ST05: ['router_bare', 'router_fw'],
+  ST06: ['router_fw', 'router_tested'],
+  ST07: ['router_tested', 'adapter', 'router_kit'],
+  ST08: ['router_kit', 'box', 'router_packed'],
+  ST09: ['router_packed'],
+  ST10: [],
+}

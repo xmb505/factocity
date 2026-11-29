@@ -43,7 +43,18 @@ export default defineConfig({
   plugins: [react(), mockDirPlugin()],
   // 立绘直接用仓库里的 assets 目录，页面里写 /raw/083_00.png
   publicDir: resolve(__dirname, '../assets/thpdp'),
+  // 单一数据源：全部代理到模拟器 :8787（白布只吃模拟器快照）
   server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/state': 'http://127.0.0.1:8787',
+      '/events': 'http://127.0.0.1:8787',
+      '/control': 'http://127.0.0.1:8787',
+    },
+  },
+  // preview 不复用 server.proxy，单独配一份；端口同为 5173（与 dev 不同时跑）
+  preview: {
     port: 5173,
     strictPort: true,
     proxy: {

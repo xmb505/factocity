@@ -25,6 +25,9 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
   const avatars = useRef(new Map<string, HTMLImageElement>())
   const [hudZoom, setHudZoom] = useState(1)
   const [dragging, setDragging] = useState(false)
+  /** 灭火器悬停标签（id + name + 今日已检/未检）；工人不走这里，避免每帧 setState */
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
+  const tipRef = useRef<string | null>(null)
   const drag = useRef({ active: false, moved: 0, x: 0, y: 0, px: 0, py: 0 })
   const hover = useRef<string | null>(null)
   const selRef = useRef(selectedId)
@@ -162,6 +165,8 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return
     userTouched.current = true
+    tipRef.current = null
+    setTip(null)
     drag.current = { active: true, moved: 0, x: e.clientX, y: e.clientY, px: view.current.panX, py: view.current.panY }
     setDragging(true)
     ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
@@ -181,6 +186,11 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
     const hit = hitAt(lx, ly)
     const id = hit?.id ?? null
     if (id !== hover.current) hover.current = id
+    const tipId = hit?.kind === 'ext' ? hit.id : null
+    if (tipId !== tipRef.current) {
+      tipRef.current = tipId
+      setTip(tipId && hit?.label ? { x: lx, y: ly, text: hit.label } : null)
+    }
   }
 
   const onPointerUp = (e: React.PointerEvent) => {
@@ -191,6 +201,8 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
     if (!wasDrag) {
       const rect = wrapRef.current?.getBoundingClientRect()
       const hit = hitAt(e.clientX - (rect?.left ?? 0), e.clientY - (rect?.top ?? 0))
+      // 灭火器只做悬停提示，不占用「焦点卡」的选中位
+      if (hit?.kind === 'ext') return
       onSelect(hit ? hit.id : null)
     }
   }
@@ -208,6 +220,9 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
         onPointerLeave={() => {
           drag.current.active = false
           setDragging(false)
+          hover.current = null
+          tipRef.current = null
+          setTip(null)
         }}
       />
 
@@ -237,8 +252,17 @@ export default function Board({ buffer, frame, selectedId, onSelect }: Props) {
         <span><i style={{ background: '#64748b' }} />无人</span>
         <span><i style={{ background: '#dc2626' }} />故障</span>
         <span><i style={{ background: '#8b5cf6' }} />离岗/摸鱼</span>
+        <span><i style={{ background: '#60a5fa' }} />扫码光束</span>
+        <span><i style={{ background: '#dc2626' }} />未扫码堆积</span>
+        <span><i style={{ background: '#dc2626' }} />灭火器（绿=今日已检）</span>
         <span>工站 {s?.stations.length ?? 0} · 在册 {s?.workers.length ?? 0} 人</span>
       </div>
+
+      {tip ? (
+        <div className="board-tip" style={{ left: tip.x + 14, top: tip.y + 14 }}>
+          {tip.text}
+        </div>
+      ) : null}
     </div>
   )
 }

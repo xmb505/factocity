@@ -67,6 +67,8 @@ export default function FocusCard({ worker, snap }: Props) {
                   <span style={{ marginLeft: 6, fontSize: 11, color: '#94a3b8' }}>走动中</span>
                 ) : worker.exec === 'busy' ? (
                   <span style={{ marginLeft: 6, fontSize: 11, color: '#94a3b8' }}>作业中</span>
+                ) : worker.exec === 'inspecting' ? (
+                  <span style={{ marginLeft: 6, fontSize: 11, color: '#d97706' }}>点检中</span>
                 ) : (
                   <span style={{ marginLeft: 6, fontSize: 11, color: '#94a3b8' }}>待命</span>
                 )}

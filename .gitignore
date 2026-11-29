@@ -16,6 +16,9 @@ __pycache__/
 .venv/
 venv/
 
+# 脚本产物（scripts/dev_all.sh / regress.sh）
+.run/
+
 # OS & Editors
 .DS_Store
 Thumbs.db
@@ -23,3 +26,10 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# Python 看板后端
+backend/kanban.db*
+backend/.venv/
+backend/__pycache__/
+.pytest_cache/
+.fact-scratch/

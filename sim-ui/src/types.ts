@@ -7,6 +7,8 @@ export type StationState =
   | 'UNATTENDED'
   | 'FAULT'
   | 'IDLE'
+  /** WP-2：拿不到 SN / 后端熔断期间，工站对外显示离线（只改展示） */
+  | 'WAITING_LABEL'
 
 export type Intent =
   | 'carry'
@@ -19,7 +21,18 @@ export type Intent =
   | 'off_shift'
   | 'absent'
 
-export type Exec = 'walking' | 'waiting' | 'busy'
+export type Exec =
+  | 'walking'
+  | 'waiting'
+  | 'busy'
+  /** WP-3：正在本工站批量扫出库（画扫码光束） */
+  | 'scanning'
+  /** WP-3：搬运工在下游逐件扫入库（画扫码光束） */
+  | 'scanning_in'
+  /** WP-2：写事件失败，举牌等看板恢复（画离线叹号） */
+  | 'waiting_label'
+  /** WP-6：每日开工前「闭眼点检」（气泡照旧，另画静态「检」角标） */
+  | 'inspecting'
 
 export interface Fov {
   /** 朝向，度，0=+x，90=+y（屏幕下方） */
@@ -63,13 +76,32 @@ export interface Station {
   id: string
   name: string
   auto?: boolean
+  kind?: string
   state: StationState
+  /** 当前输入/输出缓存件数（快照里是实时缓冲，不是累计） */
   in?: number
   out?: number
   in_cap?: number
   out_cap?: number
   progress?: number
   operator?: string | null
+  /** WP-3 快照扩展：未扫码堆积件数（模拟器本地概念，后端不记账）；旧快照没有该字段 */
+  unscanned_out?: number
+  /** 同上，驼峰兜底（不同模拟器版本拼写不一致） */
+  unscannedOut?: number
+  /** WP-3 快照扩展：废料框件数 */
+  discarded?: number
+  /** WP-6：当日开工点检是否已完成（旧快照没有该字段） */
+  inspected_today?: boolean
+}
+
+/** WP-6：厂区灭火器（pos 为格子坐标） */
+export interface Extinguisher {
+  id: string
+  name?: string
+  pos: [number, number]
+  owner_id?: string
+  inspected_today?: boolean
 }
 
 export interface Stats {
@@ -90,12 +122,17 @@ export interface FeedItem {
 
 export interface Snapshot {
   tick: number
+  /** 新增：从 0 单调递增的模拟秒 */
+  sim_unix?: number
+  /** 新增：幻想乡纪年，如「幻想乡 1年1月2日 09:00:00」；旧快照缺失时前端回退 sim_time */
+  sim_date?: string
   sim_time: string
   speed?: number
   paused?: boolean
   workers: Worker[]
   stations: Station[]
   parts?: Part[]
+  extinguishers?: Extinguisher[]
   stats: Stats
   feed: FeedItem[]
 }
