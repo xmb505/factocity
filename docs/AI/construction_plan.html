@@ -321,7 +321,7 @@
         <tr>
           <td><code>POST /api/v1/scan/out</code></td>
           <td>模拟器 (工人扫码出库/批量逐件)</td>
-          <td><code>station_id, worker_id, nfc_id, item_type, sim_sec, is_phantom?</code></td>
+          <td><code>station_id, worker_id, item_type, sim_unix</code>（C10 纯净 4 字段，不含 nfc_id / is_phantom / defect）</td>
           <td><strong>同步返回 <code>{"serial_no": "SHELL_0000001A", "alerts": [...]}</code></strong>；按 BOM 扣减输入缓存（允许扣负触发不诚信警报）；若输入缓存归 0 则清空对应污染池；新成品继承当前污染名单。</td>
         </tr>
         <tr>

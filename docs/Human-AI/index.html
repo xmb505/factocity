@@ -703,6 +703,18 @@
           <h4>C9 · 丢件班长复核 → 确认丢失扣款 → 下游扫入自动冲正补发</h4>
           <p>出现 <code>LOST</code> 疑似丢件时，班长必须去对应工站/走廊复核：① <strong>找到实物</strong> → 复活放回流转（第 3 次亲自限时护送）；② <strong>确认真丢了</strong> → 结案为 <code>confirmed_lost</code>，<strong>扣除当初将该件扫进输出缓存者（<code>producer_worker_id</code>）的工资</strong>；③ <strong>反转冲正</strong>：若后续该序列号居然被下游工站输入缓存扫到，允许正常入库，系统自动作废该笔丢件扣款并将钱<strong>重新补发</strong>给原责任人。</p>
         </div>
+        <div class="rule-card purple">
+          <h4>C10 · API 纯净度铁律：物理终端只传真实可知字段（彻底禁止上帝视角泄密）</h4>
+          <p>现实扫码枪发给看板的 <code>POST /scan/out</code> <strong>只允许携带 4 个真实可知字段</strong>：<code>station_id</code>（工站）、<code>worker_id</code>（刷到的唯一 NFC 工牌，不分真假操作人）、<code>item_type</code>（品类）、<code>sim_unix</code>（时间）。<strong>严禁在出库 API 中携带 <code>nfc_id</code> 双身份、<code>is_phantom</code>（自爆空气件）、<code>defect / defect_cause</code>（自爆隐蔽次品）等上帝视角字段</strong>！借卡代扫、空气件、隐蔽次品在出库瞬间与正常件在 API 层面完全不可区分，只能靠后续账实矛盾（负库存、丢件超时、班长点检、质检拆机）暴露。</p>
+        </div>
+        <div class="rule-card amber">
+          <h4>C11 · 无证优先借附近工牌（消除刷屏式假 HSE 越权）</h4>
+          <p>现实里没证的员工不会傻乎乎天天刷自己卡让系统刷屏报警：当无证员工需要扫码时，<strong>优先（约 90%）向附近有该站资质的工友借卡刷</strong>（上报的 <code>worker_id</code> 为有证工友，看板被骗过 0 告警）；仅在周围找不到有证人或偶尔图省事（约 10%）时硬刷自己卡，触发稀缺而真实的 HSE 告警。</p>
+        </div>
+        <div class="rule-card">
+          <h4>C12 · 模拟器时钟持久化（退出落盘 + 重启续时）</h4>
+          <p>模拟器必须在正常退出（Shutdown Hook）及运行期间定时把当前 <code>sim_unix</code> 原子落盘（如 <code>simulator/clock_state.json</code>，加入 <code>.gitignore</code>）；下次启动默认从落盘的 <code>sim_unix</code> 无缝续跑（确保与后端单调时钟永不倒流混乱），仅在显式传 <code>--reset-clock</code> 时才从纪元第 1 天重新开始。</p>
+        </div>
       </div>
     </div>
   </section>
