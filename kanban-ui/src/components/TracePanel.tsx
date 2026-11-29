@@ -1,4 +1,4 @@
-import { ALERT_CODE_MAP, EVENT_LABEL } from '../flow'
+import { ALERT_CODE_MAP, EVENT_LABEL, stationName } from '../flow'
 import { STATE_LABEL } from '../types'
 import type { ApiErrorBody, ItemDetail, WorkerRoster } from '../types'
 import { codeLabel, fmtClock, itemLabel } from '../util'
@@ -70,7 +70,9 @@ export default function TracePanel({
               <span className="k" title="工件最初产出的工站">
                 原始产出工站
               </span>
-              <span className="v mono strong">{detail.origin_station_id ?? '—'}</span>
+              <span className="v strong" title={detail.origin_station_id ?? undefined}>
+                {detail.origin_station_id ? stationName(detail.origin_station_id) : '—'}
+              </span>
             </div>
             <div>
               <span className="k" title="工件最初产出的操作人（不可篡改）">
@@ -93,7 +95,9 @@ export default function TracePanel({
               <span className="k" title="工件当前所在工站">
                 当前工站
               </span>
-              <span className="v mono">{detail.current_station_id ?? '—'}</span>
+              <span className="v" title={detail.current_station_id ?? undefined}>
+                {detail.current_station_id ? stationName(detail.current_station_id) : '—'}
+              </span>
             </div>
             <div>
               <span className="k" title="工件是否仍在场（封存后只读留底）">
@@ -154,8 +158,8 @@ export default function TracePanel({
                 <li key={i}>
                   <span className="t">{fmtClock(h.sim_sec)}</span>
                   <span className="ev">{EVENT_LABEL[h.event] ?? h.event}</span>
-                  <span className="st mono" title={h.station_id ?? undefined}>
-                    {h.station_id ?? '—'}
+                  <span className="st" title={h.station_id ?? undefined}>
+                    {h.station_id ? stationName(h.station_id) : '—'}
                   </span>
                   <span className="who">
                     {h.worker_id ? (
