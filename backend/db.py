@@ -1,0 +1,580 @@
+"""SQLite persistence for the Factocity kanban backend.
+
+对齐 `docs/AI/联动契约_v1.md`（2026-11-29 冻结）：
+
+* 后端没有内部时钟：所有时间字段都来自请求里的 ``sim_sec``。
+* 账本按 ``(station_id, item_type)`` 维护 ``in_count`` / ``out_count`` 双计数，
+  输入缓存允许为负（漏扫入库）。
+* 污染池按 ``(station_id, item_type)`` 维护，归零即清空该品类。
+* 序列号计数器全局唯一自增（不按品类分段）。
+* 所有 SQL 只出现在本文件；``engine.py`` 只调方法。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import logging
+import sqlite3
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+# items 表允许被 update_item 修改的列（白名单）
+ITEM_UPDATABLE = {
+    "station_id",
+    "item_type",
+    "state",
+    "enable",
+    "taint",
+    "defect",
+    "defect_cause",
+    "repair_count",
+    "updated_sim_sec",
+    "revive_count",
+    "escort_required",
+    "stagnant_sec",
+    "stagnant_mark_sim_sec",
+    "owner_id",
+    "fault_type",
+    "notes",
+    "phantom_revealed",
+}
+
+GLOBAL_SEQ = "__GLOBAL__"
+
+log = logging.getLogger("factocity.db")
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS items (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    serial_no             TEXT NOT NULL UNIQUE,
+    station_id            TEXT,
+    item_type             TEXT NOT NULL,
+    -- in_transit / in_buffer / lost / qa_pending / consumed / archived / scrapped
+    state                 TEXT NOT NULL DEFAULT 'in_transit',
+    enable                INTEGER NOT NULL DEFAULT 1,
+    taint                 TEXT NOT NULL DEFAULT '[]',
+    defect                INTEGER NOT NULL DEFAULT 0,
+    repair_count          INTEGER NOT NULL DEFAULT 0,
+    created_sim_sec       INTEGER NOT NULL DEFAULT 0,
+    updated_sim_sec       INTEGER NOT NULL DEFAULT 0,
+    -- 扩展列：追溯与账实核对需要
+    origin_station        TEXT,
+    origin_station_id     TEXT NOT NULL DEFAULT '',
+    producer_worker_id    TEXT NOT NULL DEFAULT '',
+    owner_id              TEXT,
+    nfc_id                TEXT,
+    is_phantom            INTEGER NOT NULL DEFAULT 0,
+    phantom_revealed      INTEGER NOT NULL DEFAULT 0,
+    defect_cause          TEXT,
+    revive_count          INTEGER NOT NULL DEFAULT 0,
+    escort_required       INTEGER NOT NULL DEFAULT 0,
+    stagnant_sec          INTEGER NOT NULL DEFAULT 0,
+    stagnant_mark_sim_sec INTEGER NOT NULL DEFAULT 0,
+    fault_type            TEXT,
+    notes                 TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_items_station ON items(station_id, state, enable);
+CREATE INDEX IF NOT EXISTS idx_items_enable  ON items(enable, updated_sim_sec);
+CREATE INDEX IF NOT EXISTS idx_items_phantom ON items(is_phantom, phantom_revealed);
+
+CREATE TABLE IF NOT EXISTS taint_pools (
+    station_id     TEXT NOT NULL,
+    item_type      TEXT NOT NULL,
+    worker_ids     TEXT NOT NULL DEFAULT '[]',
+    updated_sim_sec INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (station_id, item_type)
+);
+
+CREATE TABLE IF NOT EXISTS alerts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    level       TEXT NOT NULL,          -- warn | error
+    code        TEXT NOT NULL,          -- LOST | DISHONESTY | PHANTOM | HSE | DEFECT
+    serial_no   TEXT,
+    station_id  TEXT,
+    msg         TEXT NOT NULL,
+    sim_sec     INTEGER NOT NULL DEFAULT 0,
+    acked       INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_alerts_sim ON alerts(sim_sec, id);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind     TEXT NOT NULL,
+    payload  TEXT NOT NULL DEFAULT '{}',
+    sim_sec  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_audit_kind ON audit_logs(kind, id);
+
+CREATE TABLE IF NOT EXISTS station_ledger (
+    station_id TEXT NOT NULL,
+    item_type  TEXT NOT NULL,
+    in_count   INTEGER NOT NULL DEFAULT 0,
+    out_count  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (station_id, item_type)
+);
+
+CREATE TABLE IF NOT EXISTS serial_seq (
+    prefix TEXT PRIMARY KEY,
+    last   INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
+def parse_json(text: Optional[str], default: Any) -> Any:
+    if not text:
+        return default
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return default
+
+
+def row_to_item(row: sqlite3.Row) -> Dict[str, Any]:
+    d = dict(row)
+    d["taint"] = parse_json(d.get("taint"), [])
+    d["defect"] = bool(d.get("defect"))
+    d["enable"] = int(d.get("enable", 1))
+    d["is_phantom"] = bool(d.get("is_phantom"))
+    d["phantom_revealed"] = bool(d.get("phantom_revealed"))
+    d["escort_required"] = bool(d.get("escort_required"))
+    return d
+
+
+DEFAULT_EPOCH_LABEL = "幻想乡"
+UNIX_DAY_SECONDS = 86400
+
+
+def sim_date_str(sim_unix: int, epoch_label: str = DEFAULT_EPOCH_LABEL) -> str:
+    """UNIX 单调计时的展示纪元：第 N 天 → `幻想乡 1年1月{N+1}日 HH:MM:SS`。
+
+    只做展示，不做真实历法换算（与模拟器 Unix.kt 同规则）。
+    """
+    sim = max(0, int(sim_unix))
+    day, tod = divmod(sim, UNIX_DAY_SECONDS)
+    return (
+        f"{epoch_label} 1年1月{day + 1}日 "
+        f"{tod // 3600:02d}:{tod % 3600 // 60:02d}:{tod % 60:02d}"
+    )
+
+
+def public_alert(row: Dict[str, Any]) -> Dict[str, Any]:
+    """契约 §2 的 5 键 + v1.2 新增 sim_unix / sim_date（时间可上屏）。"""
+    out = {
+        "level": row.get("level"),
+        "code": row.get("code"),
+        "serial_no": row.get("serial_no"),
+        "station_id": row.get("station_id"),
+        "msg": row.get("msg"),
+        "sim_unix": int(row.get("sim_sec") or 0),
+    }
+    out["sim_date"] = sim_date_str(out["sim_unix"])
+    return out
+
+
+class Database:
+    def __init__(self, path: str | os.PathLike):
+        self.path = str(path)
+        parent = Path(self.path).parent
+        if str(parent):
+            parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._in_tx = False
+        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        self._exec("PRAGMA journal_mode=WAL")
+        self._exec("PRAGMA synchronous=NORMAL")
+        self.init_schema()
+
+    # ------------------------------------------------------------------ basics
+    def _exec(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
+        with self._lock:
+            cur = self._conn.execute(sql, tuple(params))
+            if not self._in_tx:
+                self._conn.commit()
+            return cur
+
+    def execute(self, sql: str, params: Iterable[Any] = ()) -> None:
+        self._exec(sql, params)
+
+    def query(self, sql: str, params: Iterable[Any] = ()) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, tuple(params)).fetchall()]
+
+    def query_one(self, sql: str, params: Iterable[Any] = ()) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            row = self._conn.execute(sql, tuple(params)).fetchone()
+            return dict(row) if row else None
+
+    @contextmanager
+    def tx(self):
+        """把多条语句合成一个原子事务；嵌套调用复用外层事务。"""
+        with self._lock:
+            if self._in_tx:
+                yield self._conn
+                return
+            self._in_tx = True
+            try:
+                yield self._conn
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+            finally:
+                self._in_tx = False
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # 老库补列：CREATE TABLE IF NOT EXISTS 不会给已存在的表加列，这里做幂等迁移
+    _MIGRATIONS = {
+        "items": [
+            ("origin_station_id", "TEXT NOT NULL DEFAULT ''"),
+            ("producer_worker_id", "TEXT NOT NULL DEFAULT ''"),
+            ("is_phantom", "INTEGER NOT NULL DEFAULT 0"),
+            ("phantom_revealed", "INTEGER NOT NULL DEFAULT 0"),
+            ("revive_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("escort_required", "INTEGER NOT NULL DEFAULT 0"),
+            ("stagnant_sec", "INTEGER NOT NULL DEFAULT 0"),
+            ("stagnant_mark_sim_sec", "INTEGER NOT NULL DEFAULT 0"),
+            ("defect_cause", "TEXT"),
+            ("fault_type", "TEXT"),
+            ("notes", "TEXT"),
+        ],
+    }
+
+    def init_schema(self) -> None:
+        with self.tx() as conn:
+            conn.executescript(SCHEMA)
+            for table, cols in self._MIGRATIONS.items():
+                have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+                for name, decl in cols:
+                    if name not in have:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+                        log.info("迁移：%s 补列 %s", table, name)
+
+    # ------------------------------------------------------------------ items
+    def insert_item(self, **fields: Any) -> int:
+        allowed = ITEM_UPDATABLE | {
+            "serial_no",
+            "created_sim_sec",
+            "origin_station",
+            "origin_station_id",
+            "producer_worker_id",
+            "is_phantom",
+            "nfc_id",
+            "phantom_revealed",
+        }
+        fields = {k: v for k, v in fields.items() if k in allowed}
+        if "taint" in fields and not isinstance(fields["taint"], str):
+            fields["taint"] = json.dumps(list(fields["taint"]), ensure_ascii=False)
+        cols = ", ".join(fields)
+        marks = ", ".join("?" for _ in fields)
+        with self.tx() as conn:
+            cur = conn.execute(
+                f"INSERT INTO items ({cols}) VALUES ({marks})", tuple(fields.values())
+            )
+            return int(cur.lastrowid or 0)
+
+    def get_item(self, serial_no: str) -> Optional[Dict[str, Any]]:
+        row = self.query_one("SELECT * FROM items WHERE serial_no=?", (serial_no,))
+        return row_to_item(row) if row else None
+
+    def update_item(self, serial_no: str, **fields: Any) -> None:
+        fields = {k: v for k, v in fields.items() if k in ITEM_UPDATABLE}
+        if not fields:
+            return
+        if "taint" in fields and not isinstance(fields["taint"], str):
+            fields["taint"] = json.dumps(list(fields["taint"]), ensure_ascii=False)
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self.execute(
+            f"UPDATE items SET {sets} WHERE serial_no=?",
+            tuple(fields.values()) + (serial_no,),
+        )
+
+    def items_in_state(
+        self, station_id: Optional[str], state: str, limit: int = 200
+    ) -> List[Dict[str, Any]]:
+        if station_id is None:
+            rows = self.query(
+                "SELECT * FROM items WHERE state=? AND enable=1 ORDER BY id LIMIT ?",
+                (state, limit),
+            )
+        else:
+            rows = self.query(
+                "SELECT * FROM items WHERE station_id=? AND state=? AND enable=1 "
+                "ORDER BY id LIMIT ?",
+                (station_id, state, limit),
+            )
+        return [row_to_item(r) for r in rows]
+
+    def oldest_in_item(self, station_id: str, item_type: str) -> Optional[Dict[str, Any]]:
+        row = self.query_one(
+            "SELECT * FROM items WHERE station_id=? AND item_type=? AND state='in_buffer' "
+            "AND enable=1 ORDER BY id LIMIT 1",
+            (station_id, item_type),
+        )
+        return row_to_item(row) if row else None
+
+    def unrevealed_phantom(self, station_id: str, item_type: str) -> Optional[Dict[str, Any]]:
+        row = self.query_one(
+            "SELECT * FROM items WHERE station_id=? AND item_type=? AND is_phantom=1 "
+            "AND phantom_revealed=0 ORDER BY id DESC LIMIT 1",
+            (station_id, item_type),
+        )
+        return row_to_item(row) if row else None
+
+    def archived_items(self, limit: int = 50) -> List[Dict[str, Any]]:
+        rows = self.query(
+            "SELECT * FROM items WHERE enable=0 "
+            "ORDER BY updated_sim_sec DESC, id DESC LIMIT ?",
+            (limit,),
+        )
+        return [row_to_item(r) for r in rows]
+
+    # ----------------------------------------------------------- serial seqs
+    def next_serial(self, prefix: str) -> str:
+        """契约 §3：全局唯一、全局递增，不按品类分段。"""
+        with self.tx() as conn:
+            row = conn.execute(
+                "SELECT last FROM serial_seq WHERE prefix=?", (GLOBAL_SEQ,)
+            ).fetchone()
+            nxt = (int(row["last"]) if row else 0) + 1
+            if nxt > 0xFFFFFFFF:
+                raise RuntimeError("sequence overflow")
+            conn.execute(
+                "INSERT INTO serial_seq (prefix, last) VALUES (?, ?) "
+                "ON CONFLICT(prefix) DO UPDATE SET last=excluded.last",
+                (GLOBAL_SEQ, nxt),
+            )
+        return f"{prefix}_{nxt:08X}"
+
+    # -------------------------------------------------------------- ledger
+    def ledger_add(
+        self, station_id: str, item_type: str, din: int = 0, dout: int = 0
+    ) -> None:
+        with self.tx() as conn:
+            conn.execute(
+                "INSERT INTO station_ledger (station_id, item_type, in_count, out_count) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(station_id, item_type) DO UPDATE SET "
+                "in_count = in_count + excluded.in_count, "
+                "out_count = out_count + excluded.out_count",
+                (station_id, item_type, int(din), int(dout)),
+            )
+
+    def ledger_in(self, station_id: str, item_type: str) -> int:
+        row = self.query_one(
+            "SELECT in_count FROM station_ledger WHERE station_id=? AND item_type=?",
+            (station_id, item_type),
+        )
+        return int(row["in_count"]) if row else 0
+
+    def ledger_for_station(self, station_id: str) -> Dict[str, Dict[str, int]]:
+        rows = self.query(
+            "SELECT item_type, in_count, out_count FROM station_ledger WHERE station_id=?",
+            (station_id,),
+        )
+        return {
+            r["item_type"]: {"in": int(r["in_count"]), "out": int(r["out_count"])}
+            for r in rows
+        }
+
+    # ----------------------------------------------------------- taint pools
+    def pool_get(self, station_id: str, item_type: str) -> List[str]:
+        row = self.query_one(
+            "SELECT worker_ids FROM taint_pools WHERE station_id=? AND item_type=?",
+            (station_id, item_type),
+        )
+        return parse_json(row["worker_ids"], []) if row else []
+
+    def pool_add(
+        self, station_id: str, item_type: str, worker_ids: Iterable[str], sim_sec: int
+    ) -> List[str]:
+        merged = ordered_union(self.pool_get(station_id, item_type), worker_ids)
+        self._pool_write(station_id, item_type, merged, sim_sec)
+        return merged
+
+    def pool_clear(self, station_id: str, item_type: str, sim_sec: int) -> None:
+        self._pool_write(station_id, item_type, [], sim_sec)
+
+    def _pool_write(
+        self, station_id: str, item_type: str, worker_ids: Iterable[str], sim_sec: int
+    ) -> None:
+        ids = json.dumps(list(worker_ids), ensure_ascii=False)
+        self.execute(
+            "INSERT INTO taint_pools (station_id, item_type, worker_ids, updated_sim_sec) "
+            "VALUES (?,?,?,?) ON CONFLICT(station_id, item_type) DO UPDATE SET "
+            "worker_ids=excluded.worker_ids, updated_sim_sec=excluded.updated_sim_sec",
+            (station_id, item_type, ids, int(sim_sec)),
+        )
+
+    def pool_for_station(self, station_id: str) -> Dict[str, List[str]]:
+        rows = self.query(
+            "SELECT item_type, worker_ids FROM taint_pools WHERE station_id=?",
+            (station_id,),
+        )
+        return {r["item_type"]: parse_json(r["worker_ids"], []) for r in rows}
+
+    # --------------------------------------------------------------- alerts
+    def add_alert(
+        self,
+        level: str,
+        code: str,
+        msg: str,
+        sim_sec: int = 0,
+        serial_no: Optional[str] = None,
+        station_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        msg = msg if len(msg) <= 120 else msg[:117] + "..."
+        with self.tx() as conn:
+            conn.execute(
+                "INSERT INTO alerts (level, code, serial_no, station_id, msg, sim_sec, acked) "
+                "VALUES (?,?,?,?,?,?,0)",
+                (level, code, serial_no, station_id, msg, int(sim_sec)),
+            )
+        return {
+            "level": level,
+            "code": code,
+            "serial_no": serial_no,
+            "station_id": station_id,
+            "msg": msg,
+        }
+
+    def active_alerts(self, limit: int = 200) -> List[Dict[str, Any]]:
+        rows = self.query(
+            "SELECT level, code, serial_no, station_id, msg, sim_sec FROM alerts "
+            "WHERE acked=0 ORDER BY sim_sec DESC, id DESC LIMIT ?",
+            (limit,),
+        )
+        return [public_alert(r) for r in rows]
+
+    def alert_count(self, code: Optional[str] = None) -> int:
+        if code is None:
+            row = self.query_one("SELECT COUNT(*) AS n FROM alerts")
+        else:
+            row = self.query_one("SELECT COUNT(*) AS n FROM alerts WHERE code=?", (code,))
+        return int(row["n"]) if row else 0
+
+    def alerts_for_item(self, serial_no: str, limit: int = 50) -> List[Dict[str, Any]]:
+        rows = self.query(
+            "SELECT level, code, serial_no, station_id, msg, sim_sec FROM alerts "
+            "WHERE serial_no=? ORDER BY id DESC LIMIT ?",
+            (serial_no, limit),
+        )
+        return [public_alert(r) for r in rows]
+
+    # ----------------------------------------------------------- audit logs
+    def add_audit(self, kind: str, payload: Dict[str, Any], sim_sec: int = 0) -> int:
+        with self.tx() as conn:
+            cur = conn.execute(
+                "INSERT INTO audit_logs (kind, payload, sim_sec) VALUES (?,?,?)",
+                (kind, json.dumps(payload, ensure_ascii=False, sort_keys=True), int(sim_sec)),
+            )
+            return int(cur.lastrowid or 0)
+
+    def audits(self, kind: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
+        if kind is None:
+            rows = self.query(
+                "SELECT id, kind, payload, sim_sec FROM audit_logs ORDER BY id DESC LIMIT ?",
+                (limit,),
+            )
+        else:
+            rows = self.query(
+                "SELECT id, kind, payload, sim_sec FROM audit_logs WHERE kind=? "
+                "ORDER BY id DESC LIMIT ?",
+                (kind, limit),
+            )
+        for r in rows:
+            r["payload"] = parse_json(r["payload"], {})
+        return rows
+
+    def audits_for_item(self, serial_no: str, limit: int = 100) -> List[Dict[str, Any]]:
+        rows = self.query(
+            "SELECT id, kind, payload, sim_sec FROM audit_logs "
+            "WHERE payload LIKE ? ORDER BY id DESC LIMIT ?",
+            (f"%{serial_no}%", limit),
+        )
+        for r in rows:
+            r["payload"] = parse_json(r["payload"], {})
+        return rows
+
+    # ---------------------------------------------------------------- stats
+    def stats_issued_total(self) -> int:
+        row = self.query_one("SELECT COUNT(*) AS n FROM items")
+        return int(row["n"]) if row else 0
+
+    def stats_scanned_in_total(self) -> int:
+        row = self.query_one(
+            "SELECT COUNT(*) AS n FROM audit_logs WHERE kind IN ('scan_in','archive')"
+        )
+        return int(row["n"]) if row else 0
+
+    def stats_lost_active(self) -> int:
+        row = self.query_one("SELECT COUNT(*) AS n FROM items WHERE state='lost'")
+        return int(row["n"]) if row else 0
+
+    def stats_repaired_total(self) -> int:
+        row = self.query_one("SELECT COUNT(*) AS n FROM audit_logs WHERE kind='qa_repaired'")
+        return int(row["n"]) if row else 0
+
+    def stats_scrapped_total(self) -> int:
+        row = self.query_one("SELECT COUNT(*) AS n FROM audit_logs WHERE kind='qa_scrapped'")
+        return int(row["n"]) if row else 0
+
+    def stats_phantom_detected_total(self) -> int:
+        row = self.query_one(
+            "SELECT COUNT(*) AS n FROM items WHERE is_phantom=1 AND phantom_revealed=1"
+        )
+        return int(row["n"]) if row else 0
+
+    def stats_piecework(self) -> List[Dict[str, Any]]:
+        rows = self.query(
+            "SELECT owner_id, COUNT(*) AS qty FROM items WHERE owner_id IS NOT NULL "
+            "GROUP BY owner_id ORDER BY qty DESC, owner_id"
+        )
+        return [{"worker_id": r["owner_id"], "qty": int(r["qty"])} for r in rows]
+
+    def stats_deductions(self) -> List[Dict[str, Any]]:
+        rows = self.query(
+            "SELECT id, payload, sim_sec FROM audit_logs WHERE kind='deduction' "
+            "ORDER BY id DESC LIMIT 200"
+        )
+        out = []
+        for r in rows:
+            payload = parse_json(r["payload"], {})
+            out.append(
+                {
+                    "worker_id": payload.get("worker_id"),
+                    "amount_yuan": float(payload.get("amount", 0) or 0),
+                    "reason": payload.get("reason"),
+                    "sim_sec": r["sim_sec"],
+                }
+            )
+        return out
+
+    def deductions_total(self) -> float:
+        total = 0.0
+        for r in self.query("SELECT payload FROM audit_logs WHERE kind='deduction'"):
+            total += float(parse_json(r["payload"], {}).get("amount", 0) or 0)
+        return round(total, 2)
+
+    def count_items(self) -> int:
+        return self.stats_issued_total()
+
+
+def ordered_union(*groups: Iterable[str]) -> List[str]:
+    """按加入顺序去重合并工人 id（契约要求 tainted_by 保序）。"""
+    out: List[str] = []
+    seen = set()
+    for group in groups:
+        for wid in group or []:
+            if not wid or wid in seen:
+                continue
+            seen.add(wid)
+            out.append(wid)
+    return out

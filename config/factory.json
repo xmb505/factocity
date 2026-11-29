@@ -10,6 +10,10 @@
   "coord": "格子坐标，(0,0) 左上；工位坐标是矩形左上角 + 宽高",
   "note": "数据驱动：改布局只改这个文件，不要改代码"
  },
+ "calendar": {
+  "epoch_label": "幻想乡",
+  "note": "只做展示：sim_unix=0 → 纪元第1年1月1日 00:00；第 N 天 → 1年1月N+1日"
+ },
  "shift": {
   "start": "08:00",
   "morning_end": "12:00",
@@ -123,7 +127,11 @@
     "shell_raw",
     "adapter",
     "box"
-   ]
+   ],
+   "deactivate_on_in": false,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 3,
+   "batch_scan_max": 6
   },
   {
    "id": "ST02",
@@ -148,7 +156,11 @@
    ],
    "produces": [
     "shell"
-   ]
+   ],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST03",
@@ -173,7 +185,11 @@
    ],
    "produces": [
     "shell_ok"
-   ]
+   ],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST04",
@@ -199,7 +215,11 @@
    ],
    "produces": [
     "router_bare"
-   ]
+   ],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST05",
@@ -224,7 +244,11 @@
    ],
    "produces": [
     "router_fw"
-   ]
+   ],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST06",
@@ -249,7 +273,11 @@
    ],
    "produces": [
     "router_tested"
-   ]
+   ],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST07",
@@ -275,7 +303,11 @@
    ],
    "produces": [
     "router_kit"
-   ]
+   ],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST08",
@@ -301,7 +333,11 @@
    ],
    "produces": [
     "router_packed"
-   ]
+   ],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST09",
@@ -324,7 +360,11 @@
    "requires": [
     "router_packed"
    ],
-   "produces": []
+   "produces": [],
+   "deactivate_on_in": true,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 5
   },
   {
    "id": "ST10",
@@ -345,7 +385,49 @@
    "in_cap": 4,
    "out_cap": 4,
    "requires": [],
-   "produces": []
+   "produces": [],
+   "deactivate_on_in": false,
+   "lost_timeout_sec": 300,
+   "batch_scan_min": 2,
+   "batch_scan_max": 4
+  }
+ ],
+ "extinguishers": [
+  {
+   "id": "FE01",
+   "name": "注塑区灭火器",
+   "pos": [
+    14,
+    7
+   ],
+   "owner_id": "W02"
+  },
+  {
+   "id": "FE02",
+   "name": "总装区灭火器",
+   "pos": [
+    24,
+    7
+   ],
+   "owner_id": "W02"
+  },
+  {
+   "id": "FE03",
+   "name": "包装区灭火器",
+   "pos": [
+    23,
+    12
+   ],
+   "owner_id": "W02"
+  },
+  {
+   "id": "FE04",
+   "name": "来料仓灭火器",
+   "pos": [
+    8,
+    7
+   ],
+   "owner_id": "W02"
   }
  ],
  "obstacles": [
@@ -479,6 +561,10 @@
    [
     34,
     15
+   ],
+   [
+    23,
+    12
    ],
    [
     24,

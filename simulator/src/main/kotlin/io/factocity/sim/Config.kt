@@ -29,9 +29,25 @@ data class StationCfg(
     val outCap: Int,
     val requires: List<String>,
     val produces: List<String>,
+    // WP-0 新增（契约 §15.1）；旧 config 缺字段时按契约默认值兜底
+    val deactivateOnIn: Boolean = true,
+    val lostTimeoutSec: Int = 300,
+    val batchScanMin: Int = 2,
+    val batchScanMax: Int = 5,
 )
 
 data class ObstacleCfg(val id: String, val rect: Rect, val blocksSight: Boolean)
+
+/** 自定义纪年只做展示：sim_unix=0 ⇔ epochLabel 1年1月1日 00:00:00 */
+data class CalendarCfg(val epochLabel: String = "幻想乡")
+
+/** 厂区灭火器点位（pos 必须是可走格，放在对应工站附近的过道） */
+data class ExtinguisherCfg(
+    val id: String,
+    val name: String,
+    val pos: Pair<Int, Int>,
+    val ownerId: String,
+)
 
 data class ZoneCfg(val id: String, val name: String, val rect: Rect, val outside: Boolean)
 
@@ -45,6 +61,12 @@ data class PersonCfg(
     val smoker: Boolean,
     val mentor: String?,
     val apprentice: String?,
+    // WP-0 新增（契约 §15.2）；旧 config 缺字段时按契约默认值兜底
+    val certifiedStations: List<String> = emptyList(),
+    val batchHabit: Double = 0.3,
+    val skipScanProb: Double = 0.0,
+    val phantomProb: Double = 0.0,
+    val defectProb: Double = 0.01,
 )
 
 data class ShiftCfg(
@@ -75,6 +97,8 @@ class Config(
     val sight: SightCfg,
     val hotStartWip: Map<String, Int>,
     val people: List<PersonCfg>,
+    val calendar: CalendarCfg = CalendarCfg(),
+    val extinguishers: List<ExtinguisherCfg> = emptyList(),
 ) {
     fun zone(id: String): ZoneCfg? = zones.firstOrNull { it.id == id }
 }
@@ -143,6 +167,10 @@ fun loadConfig(configDir: File): Config {
             outCap = s["out_cap"].asInt(),
             requires = s["requires"].strList(),
             produces = s["produces"].strList(),
+            deactivateOnIn = s["deactivate_on_in"]?.asBoolean() ?: true,
+            lostTimeoutSec = s["lost_timeout_sec"]?.asInt() ?: 300,
+            batchScanMin = s["batch_scan_min"]?.asInt() ?: 2,
+            batchScanMax = s["batch_scan_max"]?.asInt() ?: 5,
         )
     }
 
@@ -163,6 +191,18 @@ fun loadConfig(configDir: File): Config {
 
     val wip = fac["hot_start"]["wip"].fields().asSequence().associate { it.key to it.value.asInt() }
 
+    val calendar = fac.get("calendar")?.let {
+        CalendarCfg(epochLabel = it["epoch_label"]?.asText()?.takeIf { t -> t.isNotBlank() } ?: "幻想乡")
+    } ?: CalendarCfg()
+    val extinguishers = fac.get("extinguishers")?.takeIf { it.isArray }?.map { e ->
+        ExtinguisherCfg(
+            id = e["id"].asText(),
+            name = e["name"].asText(),
+            pos = e["pos"].cell(),
+            ownerId = e["owner_id"]?.asText() ?: "W02",
+        )
+    } ?: emptyList()
+
     val people = cast["people"].map { p ->
         PersonCfg(
             id = p["id"].asText(),
@@ -174,6 +214,11 @@ fun loadConfig(configDir: File): Config {
             smoker = p["smoker"]?.asBoolean() ?: false,
             mentor = p["mentor"]?.asText(),
             apprentice = p["apprentice"]?.asText(),
+            certifiedStations = p["certified_stations"]?.strList() ?: emptyList(),
+            batchHabit = p["batch_habit"]?.asDouble() ?: 0.3,
+            skipScanProb = p["skip_scan_prob"]?.asDouble() ?: 0.0,
+            phantomProb = p["phantom_prob"]?.asDouble() ?: 0.0,
+            defectProb = p["defect_prob"]?.asDouble() ?: 0.01,
         )
     }
 
@@ -191,6 +236,8 @@ fun loadConfig(configDir: File): Config {
         sight = sightCfg,
         hotStartWip = wip,
         people = people,
+        calendar = calendar,
+        extinguishers = extinguishers,
     )
 }
 

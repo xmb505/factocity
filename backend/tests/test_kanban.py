@@ -1,0 +1,713 @@
+"""WP-1 验收用例：按 `docs/AI/联动契约_v1.md` 冻结字段覆盖 13 条规则。"""
+
+from __future__ import annotations
+
+import json
+import re
+
+API = "/api/v1"
+SERIAL_RE = re.compile(r"^[A-Z][A-Z0-9_]*_[0-9A-F]{8}$")
+ALERT_KEYS = {"level", "code", "serial_no", "station_id", "msg"}
+WORKER_META_KEYS = {"id", "name", "job", "role", "avatar"}
+
+
+# ------------------------------------------------------------------ helpers
+def clock(client, sim_sec: int, line_active: bool = True):
+    r = client.post(
+        f"{API}/clock",
+        json={
+            "sim_sec": sim_sec,
+            "sim_time": f"08:00:{sim_sec % 60:02d}",
+            "line_active": line_active,
+        },
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def scan_out(client, station, worker, item_type, sim_sec, nfc=None, **kw):
+    payload = {
+        "station_id": station,
+        "worker_id": worker,
+        "nfc_id": worker if nfc is None else nfc,
+        "item_type": item_type,
+        "sim_sec": sim_sec,
+    }
+    payload.update(kw)
+    r = client.post(f"{API}/scan/out", json=payload)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def scan_in(client, station, worker, serial_no, sim_sec=0):
+    r = client.post(
+        f"{API}/scan/in",
+        json={
+            "station_id": station,
+            "worker_id": worker,
+            "serial_no": serial_no,
+            "sim_sec": sim_sec,
+        },
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def feed(client, station="ST02", item_type="shell_raw", worker="W17", sim_sec=0):
+    """ST01 出库拿码 → 搬到目标站扫入库。"""
+    out = scan_out(client, "ST01", "W01", item_type, sim_sec)
+    inn = scan_in(client, station, worker, out["serial_no"], sim_sec)
+    return out, inn
+
+
+def state(client):
+    r = client.get(f"{API}/kanban/state")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def station(state_json, station_id):
+    for st in state_json["stations"]:
+        if st["station_id"] == station_id:
+            return st
+    raise AssertionError(f"state 里没有 {station_id}")
+
+
+def detail(client, serial_no):
+    r = client.get(f"{API}/items/{serial_no}")
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def make_qa_defect(client, sim):
+    """ST02 造一个次品 → 班长送 ST10 质检，返回工件号。"""
+    feed(client, sim_sec=sim)
+    made = scan_out(client, "ST02", "W12", "shell", sim, defect=True)
+    r = client.post(
+        f"{API}/supervisor/revive",
+        json={"serial_no": made["serial_no"], "mode": "qa",
+              "from_station": "ST02", "operator_id": "W01", "sim_sec": sim},
+    )
+    assert r.status_code == 200, r.text
+    return made["serial_no"]
+
+
+def codes(alerts):
+    return [a["code"] for a in alerts]
+
+
+def error_of(resp):
+    body = resp.json()
+    assert body["ok"] is False, body
+    return body["error"]
+
+
+# -------------------------------------------------------------------- tests
+def test_health_contract_shape(client):
+    r = client.get(f"{API}/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True
+    assert body["items"] == 0 and body["alerts"] == 0
+    assert body["service"] == "factocity-kanban"
+    assert body["contract"] == "v1"
+    # 契约 §14.1 的无前缀别名（dev_all.sh 就绪探测用）
+    assert client.get("/health").json() == body
+
+
+def test_scan_out_deducts_bom_and_global_serial(client):
+    feed(client)
+    assert station(state(client), "ST02")["in_buf"]["shell_raw"] == 1
+
+    r = scan_out(client, "ST02", "W12", "shell", sim_sec=1)
+    # 契约 §3：全局递增，第 2 个号是 SHELL_00000002
+    assert r["serial_no"] == "SHELL_00000002"
+    assert SERIAL_RE.fullmatch(r["serial_no"])
+    assert r["ok"] is True and r["phantom"] is False
+    assert r["consumed"] == [{"item_type": "shell_raw", "qty": 1}]
+    assert r["in_buf"]["shell_raw"] == 0
+    assert r["out_buf"] == {"shell": 1}
+    assert r["tainted_by"] == ["W01", "W17", "W12"]
+    assert codes(r["alerts"]) == []
+    st = station(state(client), "ST02")
+    assert st["in_buf"].get("shell_raw") is None  # 归零的品类不列出
+    assert st["out_buf"]["shell"] == 1
+
+
+def test_scan_out_rejects_bad_type_station_and_missing_field(client):
+    bad_type = client.post(
+        f"{API}/scan/out",
+        json={"station_id": "ST02", "worker_id": "W12", "nfc_id": "W12",
+              "item_type": "pcb", "sim_sec": 0},
+    )
+    assert bad_type.status_code == 400
+    assert error_of(bad_type)["code"] == "INVALID_PARAM"
+    assert error_of(bad_type)["field"] == "item_type"
+
+    bad_station = client.post(
+        f"{API}/scan/out",
+        json={"station_id": "ST99", "worker_id": "W12", "nfc_id": "W12",
+              "item_type": "shell", "sim_sec": 0},
+    )
+    assert bad_station.status_code == 404
+    assert error_of(bad_station)["code"] == "NOT_FOUND"
+
+    missing = client.post(
+        f"{API}/scan/out",
+        json={"station_id": "ST02", "worker_id": "W12", "item_type": "shell",
+              "sim_sec": 0},
+    )
+    assert missing.status_code == 400
+    assert error_of(missing)["code"] == "INVALID_PARAM"
+    assert error_of(missing)["field"] == "nfc_id"
+
+
+def test_negative_inventory_triggers_dishonesty(client):
+    r = scan_out(client, "ST02", "W12", "shell", sim_sec=0)
+    dishonesty = [a for a in r["alerts"] if a["code"] == "DISHONESTY"]
+    assert len(dishonesty) == 1
+    alert = dishonesty[0]
+    assert set(alert) == ALERT_KEYS
+    assert alert["level"] == "error"
+    # 告警正文中文化：中文站名 + 中文物料名 + 员工姓名（工件号保留在结构化字段）
+    for token in ("外壳注塑", "外壳毛坯", "-1", "芙兰朵露"):
+        assert token in alert["msg"]
+    for old in ("ST02", "shell_raw", "W12"):
+        assert old not in alert["msg"]
+    assert alert["serial_no"] == r["serial_no"]
+    assert r["in_buf"]["shell_raw"] == -1
+
+
+def test_phantom_takes_serial_no_material_no_immediate_alert(client):
+    feed(client)
+    feed(client, sim_sec=0)
+    r = scan_out(client, "ST02", "W19", "shell", sim_sec=2, is_phantom=True)
+    assert r["phantom"] is True
+    assert r["consumed"] == []
+    assert r["in_buf"]["shell_raw"] == 2  # 不扣料
+    assert "PHANTOM" not in codes(r["alerts"])  # 契约 §7.3.5：不即时告警
+    assert {"HSE"} == set(codes(r["alerts"]))
+    it = detail(client, r["serial_no"])
+    assert it["phantom"] is True and it["enable"] == 1
+
+
+def test_scan_in_archives_upstream_and_keeps_short_buffer(client):
+    out, inn = feed(client)
+    assert inn["archived_upstream"] is True
+    assert inn["from_station"] == "ST01"
+    it = detail(client, out["serial_no"])
+    assert it["enable"] == 0 and it["state"] == "archived"
+    assert station(state(client), "ST02")["in_buf"]["shell_raw"] == 1
+    # 归档件不能再扫入
+    again = client.post(
+        f"{API}/scan/in",
+        json={"station_id": "ST02", "worker_id": "W17",
+              "serial_no": out["serial_no"], "sim_sec": 1},
+    )
+    assert again.status_code == 409
+
+    shell = scan_out(client, "ST02", "W12", "shell", sim_sec=2)
+    inn2 = scan_in(client, "ST03", "W17", shell["serial_no"], sim_sec=3)
+    assert inn2["archived_upstream"] is False
+    it2 = detail(client, shell["serial_no"])
+    assert it2["enable"] == 1 and it2["state"] == "in_buffer"
+    assert station(state(client), "ST03")["in_buf"]["shell"] == 1
+
+
+def test_lost_timeout_only_while_line_active(client):
+    clock(client, 0, True)
+    serial = scan_out(client, "ST01", "W01", "shell_raw", 0)["serial_no"]
+
+    # 停线 500 模拟秒：滞留计时冻结，不累加、不新报 LOST
+    clock(client, 500, False)
+    assert detail(client, serial)["state"] == "in_transit"
+    assert station(state(client), "ST01")["lost"] == []
+
+    # 复工这一拍：旧滞留清零、LOST 计时从当前 sim_unix 重新起算
+    r = clock(client, 900, True)
+    assert [a for a in r["alerts"] if a["code"] == "LOST"] == []
+    assert detail(client, serial)["state"] == "in_transit"
+
+    # 线在跑时照样 300 秒报丢件：开工后再过 400s
+    r = clock(client, 1300, True)
+    assert r["lost_checked"] == 1
+    lost = [a for a in r["alerts"] if a["code"] == "LOST"]
+    assert len(lost) == 1 and lost[0]["level"] == "warn"
+    assert lost[0]["serial_no"] == serial
+    assert detail(client, serial)["state"] == "lost"
+    st = station(state(client), "ST01")
+    assert st["lost"][0]["serial_no"] == serial
+    assert st["lost"][0]["overdue_sec"] == 400
+
+
+def test_overnight_rollover_no_false_lost(client):
+    """Day1 17:30 下班 → Day2 08:00 开工：14.5 小时停机不算有效工时，不许假丢件。"""
+    off_shift = 17 * 3600 + 30 * 60  # Day1 17:30 → 63000
+    next_shift = 86400 + 8 * 3600  # Day2 08:00 → 115200（与 114600 同量级）
+    assert (off_shift, next_shift) == (63000, 115200)
+    assert next_shift - off_shift == 52200  # 过夜跨度 14.5h，远超 300s 阈值
+
+    # Day1 17:29 线在跑：制造一个在途件
+    clock(client, off_shift - 60, True)
+    serial = scan_out(client, "ST01", "W01", "shell_raw", off_shift - 60)["serial_no"]
+
+    # 17:30 下班
+    r = clock(client, off_shift, False)
+    assert r["alerts"] == []
+    assert detail(client, serial)["state"] == "in_transit"
+    lost_before = state(client)["stats"]["lost_active"]
+    assert lost_before == 0
+
+    # 过夜 15.5 小时 → Day2 08:00 复工
+    r = clock(client, next_shift, True)
+    assert r["sim_unix"] == 115200
+    assert [a for a in r["alerts"] if a["code"] == "LOST"] == []
+
+    item = client.app.state.db.get_item(serial)
+    assert item["state"] == "in_transit"  # 未被判丢
+    assert item["stagnant_sec"] == 0  # 过夜不累计滞留
+    assert item["stagnant_mark_sim_sec"] == 115200  # 基准已推进到复工时刻
+    assert state(client)["stats"]["lost_active"] == lost_before
+    assert [a for a in state(client)["alerts"] if a["code"] == "LOST"] == []
+
+
+def test_revive_three_times_escalates_and_relost_is_error(client):
+    clock(client, 0, True)
+    serial = scan_out(client, "ST01", "W01", "shell_raw", 0)["serial_no"]
+
+    revived = []
+    for i in range(3):
+        sim = 400 * (i + 1)
+        clock(client, sim, True)
+        r = client.post(
+            f"{API}/supervisor/revive",
+            json={"serial_no": serial, "mode": "lost", "from_station": "ST01",
+                  "operator_id": "W01", "sim_sec": sim + 10},
+        )
+        assert r.status_code == 200, r.text
+        revived.append(r.json())
+
+    assert [x["revive_count"] for x in revived] == [1, 2, 3]
+    assert [x["escalated"] for x in revived] == [False, False, True]
+    escalations = [a for a in revived[-1]["alerts"] if a["code"] == "LOST"]
+    assert escalations and escalations[0]["level"] == "error"
+    assert "限时亲自入库" in escalations[0]["msg"]
+    # 第 3 次复活后再丢 → LOST(error) 升级管理层
+    r = clock(client, 1600, True)
+    relost = [a for a in r["alerts"] if a["code"] == "LOST"]
+    assert relost and relost[0]["level"] == "error"
+    assert "升级管理层" in relost[0]["msg"]
+
+
+def test_spot_check_detects_phantom_and_deducts(client):
+    feed(client)
+    phantom = scan_out(client, "ST02", "W19", "shell", 1, is_phantom=True)
+
+    body = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell", "delta": -1,
+              "report": "点检发现空气件，账实不符", "sim_sec": 2},
+    )
+    assert body.status_code == 200, body.text
+    res = body.json()
+    assert res["phantom_detected"] is True
+    assert res["in_buf"] == {"shell": -1}
+    assert res["accountable_worker_id"] == "W01"  # 缺省扣班长
+    assert res["report_id"] > 0
+    phantom_alerts = [a for a in res["alerts"] if a["code"] == "PHANTOM"]
+    assert phantom_alerts[0]["level"] == "error"
+    assert phantom_alerts[0]["serial_no"] == phantom["serial_no"]
+
+    stats = state(client)["stats"]
+    assert stats["phantom_detected_total"] == 1
+    assert stats["deductions"][0]["amount_yuan"] == 50.0
+    assert stats["deductions"][0]["worker_id"] == "W01"
+
+    # 参数校验：delta 固定 -1，report 非空
+    bad_delta = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell", "delta": -2,
+              "report": "x", "sim_sec": 3},
+    )
+    assert bad_delta.status_code == 400
+    assert error_of(bad_delta)["field"] == "delta"
+    empty_report = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell", "delta": -1,
+              "report": "   ", "sim_sec": 3},
+    )
+    assert empty_report.status_code == 400
+    assert error_of(empty_report)["field"] == "report"
+
+
+def test_qa_repaired_reflows_to_finish_station(client):
+    feed(client)
+    made = scan_out(client, "ST02", "W12", "shell", 1, defect=True)
+    serial = made["serial_no"]
+
+    missing_from = client.post(
+        f"{API}/supervisor/revive",
+        json={"serial_no": serial, "mode": "qa", "operator_id": "W01", "sim_sec": 2},
+    )
+    assert missing_from.status_code == 400
+    assert error_of(missing_from)["field"] == "from_station"
+
+    body = client.post(
+        f"{API}/supervisor/revive",
+        json={"serial_no": serial, "mode": "qa", "from_station": "ST02",
+              "operator_id": "W01", "sim_sec": 2},
+    )
+    assert body.status_code == 200, body.text
+    res = body.json()
+    assert res["to_station"] == "ST10" and res["revive_count"] == 0
+    # 口径（2026-11-29 定）：只扣工件自身 item_type（shell），不退化扣 BOM 首项
+    assert res["in_buf"]["ST02"]["shell"] == -1
+    assert "shell_raw" not in res["in_buf"]["ST02"]
+    codes = {a["code"] for a in res["alerts"]}
+    assert {"DISHONESTY", "WRONG_MATERIAL"} <= codes
+    qa_alert = [a for a in res["alerts"] if a["code"] == "DISHONESTY"]
+    assert qa_alert and qa_alert[0]["msg"].startswith("QA 复活扣减")
+    assert detail(client, serial)["state"] == "qa_pending"
+    # 次品离开原站输出缓存 → 该站 out_buf 归零
+    assert station(state(client), "ST02")["out_buf"].get("shell", 0) == 0
+
+    body = client.post(
+        f"{API}/qa/resolve",
+        json={"serial_no": serial, "result": "repaired", "sim_sec": 3},
+    )
+    assert body.status_code == 200, body.text
+    res = body.json()
+    assert res["repair_count"] == 1
+    assert res["to_station"] == "ST09" and res["enable"] == 1
+    assert res["alerts"] == []
+    it = detail(client, serial)
+    assert it["state"] == "in_buffer" and it["station_id"] == "ST09"
+    assert it["repair_count"] == 1 and it["defect"] is False
+    assert station(state(client), "ST09")["in_buf"]["shell"] == 1
+
+    # 结案后不能再送检
+    again = client.post(
+        f"{API}/supervisor/revive",
+        json={"serial_no": serial, "mode": "qa", "from_station": "ST02",
+              "operator_id": "W01", "sim_sec": 4},
+    )
+    assert again.status_code == 409
+
+
+def test_qa_scrap_labor_no_deduction(client):
+    """labor=隐蔽来料损坏、工人已付出劳动 → 不扣工资、不生成申诉单。"""
+    # 先落一条基线扣款（点检），证明 labor 不会新增 deductions
+    base = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell_raw", "delta": -1,
+              "report": "基线点检", "sim_sec": 0},
+    )
+    assert base.status_code == 200, base.text
+    serial = make_qa_defect(client, 0)
+    before = state(client)["stats"]["deductions"]
+    assert before  # 非空基线
+
+    r = client.post(
+        f"{API}/qa/resolve",
+        json={"serial_no": serial, "result": "scrapped", "fault_type": "labor",
+              "sim_sec": 2},
+    )
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["enable"] == 0 and res["to_station"] is None
+    assert res["accountable_worker_id"] == "W12"  # tainted_by 最后一位经手人
+    alert = [a for a in res["alerts"] if a["code"] == "DEFECT"][0]
+    assert alert["level"] == "warn" and alert["serial_no"] == serial
+    assert "labor" in alert["msg"] and "不扣" in alert["msg"]
+    assert "供应商索赔" in alert["msg"] and "芙兰朵露" in alert["msg"]
+    assert state(client)["stats"]["deductions"] == before
+    assert client.app.state.db.audits("appeal") == []
+    it = detail(client, serial)
+    assert it["state"] == "scrapped" and it["enable"] == 0
+
+
+def test_qa_scrap_skill_deducts_and_appeals(client):
+    """skill=技术/分心疏忽致损 → 扣 100 元并生成申诉单。"""
+    serial = make_qa_defect(client, 0)
+    before = state(client)["stats"]["deductions"]
+
+    r = client.post(
+        f"{API}/qa/resolve",
+        json={"serial_no": serial, "result": "scrapped", "fault_type": "skill",
+              "sim_sec": 1},
+    )
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["accountable_worker_id"] == "W12"
+    alert = [a for a in res["alerts"] if a["code"] == "DEFECT"][0]
+    assert "skill" in alert["msg"] and "100" in alert["msg"]
+    assert "申诉" in alert["msg"] and "芙兰朵露" in alert["msg"]
+
+    after = state(client)["stats"]["deductions"]
+    assert len(after) == len(before) + 1
+    assert after[0] == {
+        "worker_id": "W12", "amount_yuan": 100.0,
+        "reason": "qa_scrap_skill", "sim_sec": 1,
+    }
+    appeals = client.app.state.db.audits("appeal")
+    assert len(appeals) == 1
+    assert appeals[0]["payload"]["fault_type"] == "skill"
+    assert appeals[0]["payload"]["status"] == "pending"
+    assert appeals[0]["payload"]["amount"] == 100.0
+
+
+def test_qa_scrap_requires_fault_type(client):
+    serial = make_qa_defect(client, 0)
+    bad = client.post(
+        f"{API}/qa/resolve",
+        json={"serial_no": serial, "result": "scrapped", "sim_sec": 1},
+    )
+    assert bad.status_code == 400
+    assert error_of(bad)["field"] == "fault_type"
+
+
+def test_taint_pool_per_type_spreads_then_clears(client):
+    feed(client)
+    pool = station(state(client), "ST02")["taint"]
+    assert pool == [{"item_type": "shell_raw", "workers": ["W01", "W17"]}]
+
+    shell = scan_out(client, "ST02", "W12", "shell", 1)
+    assert shell["tainted_by"] == ["W01", "W17", "W12"]
+    # 该品类输入缓存归零 → 清空该品类污染池
+    assert station(state(client), "ST02")["taint"] == []
+
+    scan_in(client, "ST03", "W19", shell["serial_no"], 2)
+    st03 = station(state(client), "ST03")["taint"]
+    assert st03 == [{"item_type": "shell", "workers": ["W01", "W17", "W12", "W19"]}]
+
+
+def test_hse_borrowed_card_and_uncertified(client):
+    feed(client)
+    r = scan_out(client, "ST02", "W19", "shell", 1, nfc="W17")
+    hse = [a for a in r["alerts"] if a["code"] == "HSE"]
+    assert len(hse) == 2
+    assert all(a["level"] == "warn" for a in hse)
+    msgs = " ".join(a["msg"] for a in hse)
+    assert "借卡代扫" in msgs and "无证操作" in msgs
+    assert state(client)["stats"]["hse_alert_total"] == 2
+
+
+def test_state_frame_and_item_trace(client):
+    out, _ = feed(client)
+    shell = scan_out(client, "ST02", "W12", "shell", 1)
+    scan_in(client, "ST03", "W17", shell["serial_no"], 2)
+
+    st = state(client)
+    assert st["contract"] == "v1"
+    assert st["ok"] is True
+    assert st["sim_sec"] == 2 and st["line_active"] is False
+    assert st["updated_at_sim_sec"] == 2
+    for key in ("stations", "alerts", "stats", "archives"):
+        assert key in st
+    st02 = station(st, "ST02")
+    for key in ("station_id", "name", "kind", "deactivate_on_in", "in_cap",
+                "out_cap", "in_buf", "out_buf", "lost", "taint"):
+        assert key in st02
+    for alert in st["alerts"]:
+        assert set(alert) == ALERT_KEYS
+    for key in ("issued_total", "scanned_in_total", "lost_active", "repaired_total",
+                "scrapped_total", "phantom_detected_total", "hse_alert_total",
+                "piecework", "deductions"):
+        assert key in st["stats"]
+    assert st["stats"]["issued_total"] == 2
+    assert st["stats"]["scanned_in_total"] == 2
+    assert {"worker_id": "W01", "qty": 1} in st["stats"]["piecework"]
+    assert any(a["serial_no"] == out["serial_no"] for a in st["archives"])
+
+    trace = detail(client, shell["serial_no"])
+    assert trace["tainted_by"] == ["W01", "W17", "W12"]
+    events = [(h["event"], h["station_id"]) for h in trace["history"]]
+    assert ("scan_out", "ST02") in events
+    assert ("scan_in", "ST03") in events
+
+
+def test_workers_endpoint_matches_state_workers_meta(client):
+    r = client.get(f"{API}/workers")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body) == {"ok", "workers"} and body["ok"] is True
+    workers = body["workers"]
+    assert len(workers) == 5  # 测试名册 5 人，字段原样
+    assert workers["W12"] == {
+        "id": "W12", "name": "芙兰朵露", "job": "装配",
+        "role": "worker", "avatar": None,
+    }
+    assert workers["W01"]["role"] == "lead"
+    assert state(client)["workers_meta"] == workers
+
+
+def test_workers_meta_is_pure_hr_without_location_or_live_fields(client):
+    workers = client.get(f"{API}/workers").json()["workers"]
+    for wid, meta in workers.items():
+        assert set(meta) == WORKER_META_KEYS, wid
+    blob = json.dumps(
+        {"workers": workers, "workers_meta": state(client)["workers_meta"]},
+        ensure_ascii=False,
+    )
+    # 位置 / 实时状态 / 排班资质等一律不得出现
+    for token in ('"pos"', '"state"', '"exec"', '"coord"', '"station_id"',
+                  '"certified_stations"', '"smoker"', '"in_transit"'):
+        assert token not in blob, token
+
+
+def test_alert_msg_localizes_station_item_and_worker(client):
+    r = scan_out(client, "ST02", "W12", "shell", sim_sec=0)
+    msg = [a for a in r["alerts"] if a["code"] == "DISHONESTY"][0]["msg"]
+    assert "外壳注塑" in msg and "外壳毛坯" in msg and "芙兰朵露" in msg
+    for old in ("ST02", "shell_raw", "W12"):
+        assert old not in msg
+
+    # 未知 id 不在名册：原样保留，不编造姓名（HSE 无证操作告警）
+    r2 = scan_out(client, "ST02", "W99", "shell", sim_sec=1)
+    hse = [a for a in r2["alerts"]
+           if a["code"] == "HSE" and a["msg"].startswith("无证操作")]
+    assert hse and "W99" in hse[0]["msg"] and "外壳注塑" in hse[0]["msg"]
+
+
+def test_lost_alert_uses_station_name_and_keeps_serial(client):
+    clock(client, 0, True)
+    serial = scan_out(client, "ST01", "W01", "shell_raw", 0)["serial_no"]
+    r = clock(client, 301, True)
+    lost = [a for a in r["alerts"]
+            if a["code"] == "LOST" and a["serial_no"] == serial]
+    assert lost
+    assert serial in lost[0]["msg"]  # 工件号必须保留
+    assert "来料仓" in lost[0]["msg"] and "ST01" not in lost[0]["msg"]
+
+
+def test_clock_rejects_backward_jump(client):
+    clock(client, 1000, True)
+    r = client.post(
+        f"{API}/clock",
+        json={"sim_sec": 500, "sim_time": "08:08:20", "line_active": True},
+    )
+    assert r.status_code == 400
+    err = error_of(r)
+    # WP-6：契约 v1.2 主字段改名为 sim_unix（sim_sec 仅兼容别名）
+    assert err["code"] == "INVALID_PARAM" and err["field"] == "sim_unix"
+    # 允许 ≤5 秒抖动
+    assert clock(client, 995, True)["ok"] is True
+
+
+def test_error_envelope_and_conflicts(client):
+    missing = client.get(f"{API}/items/SHELL_99999999")
+    assert missing.status_code == 404
+    assert error_of(missing)["code"] == "NOT_FOUND"
+
+    bad_serial = client.post(
+        f"{API}/scan/in",
+        json={"station_id": "ST02", "worker_id": "W17", "serial_no": "not-a-serial",
+              "sim_sec": 0},
+    )
+    assert bad_serial.status_code == 400
+    assert error_of(bad_serial)["field"] == "serial_no"
+
+    unknown_serial = client.post(
+        f"{API}/scan/in",
+        json={"station_id": "ST02", "worker_id": "W17", "serial_no": "PCB_00000001",
+              "sim_sec": 0},
+    )
+    assert unknown_serial.status_code == 404
+
+    bad_mode = client.post(
+        f"{API}/supervisor/revive",
+        json={"serial_no": "SHELL_00000001", "mode": "zombie", "operator_id": "W01",
+              "sim_sec": 0},
+    )
+    assert bad_mode.status_code == 400
+    assert error_of(bad_mode)["field"] == "mode"
+
+    # 未知字段必须忽略（契约 §0.8）
+    feed(client)
+    r = client.post(
+        f"{API}/scan/out",
+        json={"station_id": "ST02", "worker_id": "W12", "nfc_id": "W12",
+              "item_type": "shell", "sim_sec": 1, "future_field": {"a": 1}},
+    )
+    assert r.status_code == 200, r.text
+
+
+def test_origin_and_producer_are_immutable(client):
+    """拆机溯源：origin_station_id / producer_worker_id 一经写入不随流动改变。"""
+    feed(client)
+    made = scan_out(client, "ST02", "W12", "shell", 1)
+    serial = made["serial_no"]
+    first = detail(client, serial)
+    assert first["origin_station_id"] == "ST02"
+    assert first["producer_worker_id"] == "W12"
+
+    scan_in(client, "ST03", "W17", serial, 2)
+    moved = detail(client, serial)
+    assert moved["current_station_id"] == "ST03"
+    assert moved["origin_station_id"] == "ST02"
+    assert moved["producer_worker_id"] == "W12"
+
+
+def test_seed_wip_taint_pool_is_prev_shift(client_with_seed):
+    """热启动预置缓存的污染池初始化为 __PREV_SHIFT__，归零后被清空。"""
+    st = station(state(client_with_seed), "ST02")
+    pools = {t["item_type"]: t["workers"] for t in st["taint"]}
+    assert pools.get("shell_raw") == ["__PREV_SHIFT__"]
+    # 预置的输入缓存数量也在
+    assert st["in_buf"].get("shell_raw") == 5
+
+
+# ------------------------------------------------- WP-6：sim_unix 单调时钟
+def test_clock_accepts_sim_unix_across_midnight(client):
+    r1 = client.post(
+        f"{API}/clock",
+        json={"sim_unix": 86390, "sim_time": "23:59:50", "line_active": True},
+    )
+    assert r1.status_code == 200, r1.text
+    assert r1.json()["sim_unix"] == 86390
+    assert r1.json()["sim_date"] == "幻想乡 1年1月1日 23:59:50"
+
+    # 跨零点：86390 → 90000 是单调递增，不再按「当天秒倒流」报 400
+    r2 = client.post(
+        f"{API}/clock",
+        json={"sim_unix": 90000, "sim_time": "01:00:00", "line_active": True},
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["sim_unix"] == 90000
+
+    st = client.get(f"{API}/kanban/state").json()
+    assert st["sim_unix"] == 90000
+    assert st["sim_date"] == "幻想乡 1年1月2日 01:00:00"
+    # v1 兼容别名仍与 sim_unix 同值
+    assert st["sim_sec"] == 90000
+
+
+def test_clock_prefers_sim_unix_over_sim_sec(client):
+    r = client.post(
+        f"{API}/clock",
+        json={"sim_unix": 73000, "sim_sec": 100, "line_active": True},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["sim_unix"] == 73000
+
+
+def test_clock_requires_sim_unix_or_alias(client):
+    r = client.post(f"{API}/clock", json={"line_active": True})
+    assert r.status_code == 400
+    err = error_of(r)
+    assert err["code"] == "INVALID_PARAM" and err["field"] == "sim_unix"
+
+
+def test_scan_out_accepts_sim_unix(client):
+    r = client.post(
+        f"{API}/scan/out",
+        json={
+            "station_id": "ST01",
+            "worker_id": "W01",
+            "nfc_id": "NFC-ST01-W01",
+            "item_type": "shell_raw",
+            "sim_unix": 64200,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert SERIAL_RE.match(r.json()["serial_no"])

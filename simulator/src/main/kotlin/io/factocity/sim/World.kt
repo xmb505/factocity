@@ -1,5 +1,6 @@
 package io.factocity.sim
 
+import com.fasterxml.jackson.databind.JsonNode
 import java.util.Locale
 import java.util.PriorityQueue
 import java.util.Random
@@ -142,6 +143,23 @@ class StationSim(val cfg: StationCfg) {
     fun countReserved(t: String) = reservedOut[t] ?: 0
     val outBlockingTotal get() = outTotal + reservedOut.values.sum()
 
+    // ---- WP-2 物理工件（不参与账本计数，只做「实物 + 真实码」的载体，供 WP-3 接管行为）
+    /** 未扫码堆积区：完工但还没打标的件 */
+    val unscannedOut = ArrayList<PhysicalPart>()
+    /** 已扫码输出缓存：带真实 serial_no，等搬运工来取 */
+    val outParts = ArrayList<PhysicalPart>()
+    /** 拿不到 SN 的降级窗口（仅 UI/气泡用，不影响状态机） */
+    var labelStateUntil = 0.0
+
+    // ---- WP-6 每日开工前「闭眼点检」：当天是否已点检 / 是否正在点检
+    var inspectedToday = false
+    var inspecting = false
+    var inspectUntil = -1.0
+    var inspectWorker: String? = null
+    var inspectHonest = false
+    var inspectDuration = 0.0
+    var inspectBubble: String? = null
+
     val inTotal get() = inBuf.values.sum()
     val outTotal get() = outBuf.values.sum()
 
@@ -155,6 +173,20 @@ class StationSim(val cfg: StationCfg) {
     fun addOut(t: String, n: Int = 1) {
         outBuf[t] = countOut(t) + n
     }
+}
+
+/**
+ * 厂区灭火器运行时：安全员 W02 每日早会后巡逻，路过 1.2 格内自动点检。
+ * 点检结果恒为 ok，但「闭眼秒勾 / 认真看」的过程照样模拟。
+ */
+class ExtinguisherSim(val cfg: ExtinguisherCfg) {
+    val id get() = cfg.id
+    var inspectedToday = false
+    var inspectingBy: String? = null
+    var inspectUntil = -1.0
+    var inspectHonest = false
+    var inspectDuration = 0.0
+    var inspectBubble: String? = null
 }
 
 /**
@@ -174,6 +206,9 @@ class TransferJob(
     var carrier: WorkerAgent? = null,
     var age: Double = 0.0,
     var dwellUntil: Double = 0.0,
+    var part: PhysicalPart? = null,   // WP-2：这件货对应的实物（带 serial_no 才能 scan/in）
+    /** WP-3：复活送 ST10 的次品后端已经记进 ST10 输入缓存，物理搬运不用再 scan/in */
+    var noScanIn: Boolean = false,
 )
 
 // ---------------------------------------------------------------------------
@@ -198,6 +233,8 @@ class WorkerAgent(val cfg: PersonCfg, val index: Int) {
     var lastToiletAt = -1e9
     val carryJobs: MutableList<TransferJob> = mutableListOf()
     var speed = 1.15
+    /** WP-2：拿不到 SN 时把气泡顶到这一刻（仅展示） */
+    var labelBubbleUntil = -1e9
     var patrolRoute: List<Pair<Int, Int>> = emptyList()
     var patrolIdx = 0
 
@@ -235,9 +272,22 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     val rnd = Random(seed)
     val stations: List<StationSim> = cfg.stations.map { StationSim(it) }
     val workers: MutableList<WorkerAgent> = ArrayList()
+    /** 厂区灭火器（配置驱动，安全员每日点检） */
+    val extinguishers: List<ExtinguisherSim> = cfg.extinguishers.map { ExtinguisherSim(it) }
 
     var tick = 0L
-    var simSec = 0.0        // 当天秒（0..86399），Double 以支持 20Hz 的 0.5s 步长
+    /**
+     * UNIX 式单调计时：全厂唯一时钟（秒），`0` = 纪元第 1 年 1 月 1 日 00:00:00。
+     * 跨零点只增不减，彻底消除「当天秒 tod 倒流」。
+     */
+    var simUnix = 0L
+        private set
+    /** 不足 1 秒的余量（20Hz 的 0.5s 步长不丢秒） */
+    private var simUnixFrac = 0.0
+    /** 内部高精度视角 = simUnix + 余量，所有冷却/概率 dt 判定继续用它 */
+    val simSec: Double get() = simUnix + simUnixFrac
+    val dayIndex: Long get() = Unix.dayIndex(simUnix)
+    val timeOfDay: Int get() = Unix.timeOfDay(simUnix)
     var speed = 1
     var paused = false
     var produced = 0L
@@ -250,6 +300,64 @@ class World(val cfg: Config, seed: Long = 20261127L) {
 
     /** JSONL 落盘回调（每行一个 JSON 对象） */
     var onLine: ((String) -> Unit)? = null
+    /** WP-6：daily_inspect 外发回调（--inspect-url）；与物流看板完全解耦，失败由调用方静默丢弃 */
+    var onInspectLine: ((String) -> Unit)? = null
+
+    // ---- WP-2 看板联机层：由 Main.kt 构造后注入；null = 纯离线（不碰网络）
+    var kanban: KanbanClient? = null
+    /** 拿不到 SN 而降级的次数（验收用） */
+    var labelWaits = 0L
+    private var lastClockSimSec = -1e9
+    private val labelBubble = "看板连不上，打标机出不了码啊！"
+
+    // ---- WP-3 混乱 AI 状态（规则见 Chaos.kt / 施工图 §2）
+    /** 工站批量打标任务（每站最多一个） */
+    private val stationScans = LinkedHashMap<String, StationScanTask>()
+    /** 搬运工到站后的逐件扫入库任务（每人最多一个） */
+    private val inScans = LinkedHashMap<String, InScanTask>()
+    /** 半路丢件的实物（等后端判 LOST、等 W01 来捡） */
+    val droppedParts = ArrayList<DroppedPart>()
+    /** 工位旁废料框：发现次品先丢这儿，等班长送 ST10 */
+    private val discardBins = LinkedHashMap<String, MutableList<PhysicalPart>>()
+    /** 已送进 ST10 待妹红结案的件 */
+    private val qaQueue = ArrayList<PhysicalPart>()
+    /** 空气件线索：等班长点检坐实 */
+    private val phantomSightings = ArrayList<PhantomSighting>()
+    /** 账实不符现场：等班长走过去核账 */
+    private val negativeSightings = ArrayList<NegativeSighting>()
+    /** 后端已经判 LOST 的码（搬运用它决定先复活再扫入） */
+    private val lostSerials = HashSet<String>()
+    /** 漏扫掉的码：实物已到下游、账面还在在途（不再重复复活，避免双计） */
+    private val skippedSerials = HashSet<String>()
+    /** 漏扫明细：班长走过去补扫用 */
+    private val skippedParts = ArrayList<SkippedPart>()
+    /** 待补扫（班长或现场工在站里把漏扫的实物补登记） */
+    private val rescanQueue = ArrayList<SkippedPart>()
+    /** 代班：工号 → (顶的工站, 到期时刻)，及原来的工位 */
+    private val coverers = LinkedHashMap<String, Pair<String, Double>>()
+    private val coverOrigin = HashMap<String, String?>()
+    private var nextQaAt = 0.0
+    private val spotCheckCooldown = HashMap<String, Double>()
+
+    // 统计（报告与 /state 用）
+    var scanOutCount = 0L
+    var scanInCount = 0L
+    var phantomCount = 0L
+    var borrowCount = 0L
+    var skipScanCount = 0L
+    var dropCount = 0L
+    var lostReviveCount = 0L
+    var defectMadeCount = 0L
+    var defectFoundCount = 0L
+    var qaResolvedCount = 0L
+    var repairCount = 0L
+    var scrapCount = 0L
+    var spotCheckCount = 0L
+    var dishonestyCount = 0L
+    var coverCount = 0L
+    var hseCount = 0L
+    /** 本班已经发生的「无证硬刷」批次数（规则 6 限流） */
+    private var unlicensedBatches = 0
 
     /** latest 全量快照（SSE 用 StateFlow 天然「只留最新帧」） */
     private var lastFrame: String? = null
@@ -259,6 +367,11 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     private var didMeeting = false
     private var didCleanup = false
     private var didShiftEnd = false
+    /** 跨日重置的基准（dayIndex 变化即重置每日状态） */
+    private var lastDayIndex = 0L
+    private var didPreShift = false
+    /** 本班已经落过的 daily_inspect 条数（报告/自检用） */
+    var dailyInspectCount = 0L
 
     /** 每个工站的状态转移（边沿触发事件用） */
     private val prevStationState = HashMap<String, String>()
@@ -267,6 +380,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     private val slackSpots: List<Pair<Int, Int>>
     private val gate: Pair<Int, Int>
     private var pendingBootWip: List<Pair<String, Int>> = emptyList()
+    /** 热启动是否已经执行过（进程内只允许一次） */
+    private var bootSeeded = false
     private val jobs = ArrayList<TransferJob>()
     private var partSeq = 0L
     private var carriers: List<WorkerAgent> = emptyList()
@@ -355,8 +470,60 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             .filter { grid.walkable(it.first, it.second) }
             .ifEmpty { walkables.take(8) }
 
-        // 热启动 WIP：按 requires 把在制品塞到下游工站
-        val wipEvents = ArrayList<Pair<String, Int>>()
+        // 热启动 WIP：只登记计划，真正注入在 seedHotStartOnce()（kanban 已接线之后）里做一次
+        simUnix = (cfg.shift.start - 300).toLong() // 07:55 开机（第 0 天），留出进厂时间
+        if (simUnix < 0) simUnix += 86400
+        lastDayIndex = dayIndex
+
+        pushFeed("SYS", "开班热启动 WIP ${cfg.hotStartWip.values.sum()} 件（等待与看板对账）")
+    }
+
+    /**
+     * 热启动预置：整个进程生命周期只执行一次（跨天不重跑，重启也不重复灌期初料）。
+     *
+     * 联机时以看板账本为准：把各工序工站 in_buf 镜像到本地缓存。否则进程重启后本地再灌一遍
+     * hot_start.wip，会产生「本地有料、看板没料」的幽灵库存，后续 scan/out 会把看板扣成负数。
+     * 离线（或读不到看板状态）时才按 hot_start.wip 本地预置。
+     */
+    fun seedHotStartOnce() {
+        if (bootSeeded) return
+        bootSeeded = true
+        val snap = kanban?.takeIf { !it.offline }?.state()
+        if (snap != null && snap.get("stations")?.isArray == true) {
+            mirrorLedger(snap)
+        } else {
+            injectHotStart()
+        }
+        pushFeed("SYS", "开班热启动 WIP ${pendingBootWip.sumOf { it.second }} 件")
+    }
+
+    /** 联机镜像：只镜像真正投料的工序站；仓库/成品仓的账本是累计口径，不能当本地缓存 */
+    private fun mirrorLedger(snap: JsonNode) {
+        val nodes = snap.get("stations")
+        val seeded = ArrayList<Pair<String, Int>>()
+        var total = 0
+        for (st in stations) {
+            val c = st.cfg
+            if (c.kind != "process" || c.requires.isEmpty() || c.produces.isEmpty()) continue
+            val node = nodes.firstOrNull { it.get("station_id")?.asText() == st.id } ?: continue
+            val inBufNode = node.get("in_buf") ?: continue
+            for (req in c.requires) {
+                val n = inBufNode.get(req)?.asInt() ?: 0
+                if (n > 0) {
+                    st.inBuf[req] = n
+                    seeded.add(req to n)
+                    total += n
+                }
+            }
+        }
+        pendingBootWip = seeded
+        emitEvent("wip_partial", "stage" to "hot_start_mirror", "buffered" to total,
+            "detail" to seeded.joinToString(",") { "${it.first}=${it.second}" })
+    }
+
+    /** 离线预置：按 requires 把在制品塞到下游工站（受 in_cap 限制） */
+    private fun injectHotStart() {
+        val seeded = ArrayList<Pair<String, Int>>()
         for ((part, n) in cfg.hotStartWip) {
             val target = stations.firstOrNull { s -> s.cfg.requires.contains(part) }
                 ?: stations.firstOrNull { s -> s.cfg.produces.contains(part) }
@@ -364,23 +531,19 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 val room = (target.cfg.inCap - target.inTotal).coerceAtLeast(0)
                 val put = n.coerceAtMost(room)
                 if (put > 0) target.addIn(part, put)
-                wipEvents.add(part to put)
+                seeded.add(part to put)
             }
         }
-        simSec = (cfg.shift.start - 300).toDouble() // 07:55 开机，留出进厂时间
-        if (simSec < 0) simSec += 86400
-
-        pendingBootWip = wipEvents
-        pushFeed("SYS", "开班热启动 WIP ${wipEvents.sumOf { it.second }} 件")
+        pendingBootWip = seeded
+        emitEvent("wip_partial", "stage" to "hot_start", "buffered" to seeded.sumOf { it.second },
+            "detail" to seeded.joinToString(",") { "${it.first}=${it.second}" })
     }
 
-    /** 必须在 onLine 挂上之后调用，否则首条 wip_partial 会丢 */
-    fun emitBootEvents() {
-        emitEvent("wip_partial", "stage" to "hot_start", "buffered" to pendingBootWip.sumOf { it.second },
-            "detail" to pendingBootWip.joinToString(",") { "${it.first}=${it.second}" })
-    }
+    /** 当天秒 0..86399：内部作息判断继续用它（由单调 simUnix 派生，跨天不再倒流） */
+    fun tod(): Int = timeOfDay
 
-    fun tod(): Int = (((simSec % 86400) + 86400) % 86400).toInt()
+    /** 展示用纪年：`幻想乡 1年1月1日 07:55:00`（只做展示，不做真实历法换算） */
+    fun simDateStr(): String = Unix.dateStr(cfg.calendar.epochLabel, simUnix)
 
     // ---------------------------------------------------------------- 事件
 
@@ -388,6 +551,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         val sb = StringBuilder(160)
         sb.append("{\"t\":\"").append(clockStr(tod()))
         sb.append("\",\"tick\":").append(tick)
+        sb.append(",\"sim_unix\":").append(simUnix)
+        sb.append(",\"sim_date\":\"").append(J.esc(simDateStr())).append('"')
         sb.append(",\"kind\":\"event\",\"type\":\"").append(J.esc(type)).append('"')
         for ((k, v) in kv) {
             if (v == null) continue
@@ -409,16 +574,950 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         while (feed.size > 60) feed.removeFirst()
     }
 
+    // ------------------------------------------------- WP-2 看板联机（最小接线）
+
+    /** 每 10 模拟秒推一次外部时钟（契约 §6；clock 幂等，失败不降级） */
+    private fun maybeClock() {
+        val k = kanban ?: return
+        if (simSec - lastClockSimSec < 10.0) return
+        lastClockSimSec = simSec
+        k.clock(simUnix, simDateStr(), clockStr(tod()), speed, onDutyNow())
+    }
+
+    /** 该工站此刻是否还在「打标机出不了码」的降级窗口里（仅 UI/气泡） */
+    fun stationWaitingLabel(s: StationSim): Boolean = simSec < s.labelStateUntil
+
+    private fun labelBlocked(stationId: String?): Boolean {
+        val s = stationId?.let { id -> stations.firstOrNull { it.id == id } } ?: return false
+        return stationWaitingLabel(s)
+    }
+
+    /** 失败的出库扫码：工站挂 WAITING_LABEL、经手人举气泡、落一条事件（不重试同一次请求） */
+    private fun markWaitingLabel(s: StationSim?, workerId: String, serial: String? = null) {
+        labelWaits += 1
+        val who = workerId
+        val op = workers.firstOrNull { it.cfg.id == workerId }
+        op?.labelBubbleUntil = simSec + 20
+        if (s != null) s.labelStateUntil = simSec + 30
+        emitEvent(
+            "kanban_waiting", "station" to s?.id, "worker" to who, "serial" to serial,
+            "wait" to (if (s != null) 30 else 20), "total" to labelWaits,
+        )
+        pushFeed(who, labelBubble)
+    }
+
+    /** 成功响应里的 alerts[] → sim 事件 + 中文播报（契约 §2 五键→事件字段） */
+    fun onKanbanAlert(a: KanbanAlert) {
+        emitEvent(
+            "kanban_alert", "level" to a.level, "code" to a.code,
+            "serial" to a.serialNo, "station" to a.stationId, "msg" to a.msg,
+        )
+        val who = a.stationId?.let { sid -> stations.firstOrNull { it.id == sid }?.operator }
+            ?: a.serialNo
+            ?: "SYS"
+        pushFeed(who, a.msg ?: "看板告警 ${a.code ?: ""}")
+        // WP-3：告警进行为层（其余都只是统计）
+        when (a.code) {
+            "HSE" -> {
+                hseCount += 1
+                emitEvent("hse_alert", "station" to a.stationId, "serial" to a.serialNo, "msg" to a.msg)
+            }
+            "LOST" -> {
+                val sn = a.serialNo ?: return
+                lostSerials.add(sn)
+                emitEvent("lost_alert", "station" to a.stationId, "serial" to sn, "level" to a.level)
+            }
+            "DISHONESTY" -> {
+                dishonestyCount += 1
+                val st = a.stationId?.let { sid -> stations.firstOrNull { it.id == sid } } ?: return
+                // 契约告警里没有 item_type 字段，从 msg 里认（"输入缓存 pcb 扣至 -1" / "QA 复活扣减：ST03 shell_ok 扣至 -1"）
+                val type = (st.cfg.requires + st.cfg.produces).firstOrNull { t ->
+                    a.msg?.contains(t) == true
+                }
+                emitEvent(
+                    "dishonesty", "station" to st.id, "item" to type, "serial" to a.serialNo,
+                    "msg" to a.msg,
+                )
+                negativeSightings.removeAll { it.handled }        // 只留未处理线索，避免列表无限长
+                // 漏扫造成的负库存：实物就在本站 inBuf 里，先安排现场补扫把账平回来（W01 核账仍会到场）
+                val skip = skippedParts.firstOrNull {
+                    it.stationId == st.id && it.itemType == type
+                }
+                if (skip != null) {
+                    if (rescanQueue.none { it.serial == skip.serial }) rescanQueue.add(skip)
+                } else if (type != null &&
+                    negativeSightings.none { it.stationId == st.id && it.itemType == type }
+                ) {
+                    negativeSightings.add(NegativeSighting(st.id, type, a.serialNo, simSec))
+                }
+                pushFeed("W01", "${st.cfg.name} 账对不上了，过去核一核")
+            }
+            "PHANTOM" -> {
+                emitEvent("phantom_detected", "station" to a.stationId, "serial" to a.serialNo, "msg" to a.msg)
+            }
+            "DEFECT" -> {
+                emitEvent("defect_alert", "station" to a.stationId, "serial" to a.serialNo, "msg" to a.msg)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // WP-3 · 规则 1：先囤积，再批量扫码出库
+    // ------------------------------------------------------------------
+
+    private fun isCertified(w: WorkerAgent, stationId: String): Boolean =
+        w.cfg.certifiedStations.contains(stationId)
+
+    /**
+     * 出库扫码人（修正 WP-2 遗留坑）：先挑 certified_stations 含本站的人，HSE 才不会被无证刷屏盖掉。
+     * 顺序：① 本站持证操作工 → ② 无证代班的人（规则 6，交给后端判 HSE）→ ③ 本站其他持证同事
+     *      → ④ 持证的搬运/跑腿 → ⑤ 持证的游走岗 → ⑥ 自己工站正停着的持证人 → ⑦ 班长 → ⑧ 无证操作工 → W01
+     */
+    private fun pickScanWorker(stationId: String): String {
+        val op = stations.firstOrNull { it.id == stationId }?.operator
+            ?.let { id -> workers.firstOrNull { it.cfg.id == id } }
+        if (op != null && isCertified(op, stationId)) return op.cfg.id
+        if (op != null && coverers.containsKey(op.cfg.id)) return op.cfg.id
+        val free = workers.filter {
+            !it.absent && isCertified(it, stationId) && it.carryJobs.isEmpty() && it.huntTarget == null &&
+                (it.overrideIntent == null || it.overrideIntent == "work") &&
+                it.cfg.role != "boss" && it.cfg.role != "safety"
+        }
+        free.firstOrNull { it.stationId == stationId }?.let { return it.cfg.id }
+        // 规则 6：没资质的人在自己工位上手打标（硬刷自己的卡）——限量，避免 HSE 刷屏
+        if (op != null && !isCertified(op, stationId) &&
+            unlicensedBatches < Chaos.UNLICENSED_BATCH_MAX &&
+            rnd.nextDouble() < Chaos.UNLICENSED_BATCH_PROB
+        ) {
+            unlicensedBatches += 1
+            emitEvent(
+                "unlicensed_batch", "worker" to op.cfg.id, "station" to stationId,
+                "n" to unlicensedBatches,
+            )
+            return op.cfg.id
+        }
+        free.firstOrNull {
+            it.cfg.job.contains("搬运") || it.cfg.job.contains("跑腿") || it.cfg.job.contains("找料")
+        }?.let { return it.cfg.id }
+        free.firstOrNull { it.stationId == null && it.cfg.role != "lead" }?.let { return it.cfg.id }
+        free.firstOrNull { w ->
+            w.stationId?.let { sid -> stations.firstOrNull { it.id == sid }?.state != "RUNNING" } == true
+        }?.let { return it.cfg.id }
+        free.firstOrNull { it.cfg.role == "lead" }?.let { return it.cfg.id }
+        free.firstOrNull()?.let { return it.cfg.id }
+        if (op != null) return op.cfg.id
+        return "W01"
+    }
+
+    /** 工牌：持证就刷自己；无证的人 60% 借旁人工牌、40% 硬刷自己（都会让后端发 HSE） */
+    private fun chooseNfc(w: WorkerAgent, stationId: String): String {
+        if (isCertified(w, stationId)) return w.cfg.id
+        if (rnd.nextDouble() < Chaos.BORROW_CARD_PROB) {
+            val lender = workers.firstOrNull {
+                it !== w && !it.absent && isCertified(it, stationId) &&
+                    kotlin.math.hypot(it.x - w.x, it.y - w.y) < 12.0
+            } ?: workers.firstOrNull { it !== w && !it.absent && isCertified(it, stationId) }
+            if (lender != null) {
+                borrowCount += 1
+                emitEvent(
+                    "borrow_card", "worker" to w.cfg.id, "nfc" to lender.cfg.id,
+                    "station" to stationId, "item" to null,
+                )
+                pushFeed(w.cfg.id, "自己的卡刷不开 ${stationId}，借了 ${lender.cfg.name} 的工牌")
+                return lender.cfg.id
+            }
+        }
+        emitEvent("no_cert_card", "worker" to w.cfg.id, "station" to stationId)
+        return w.cfg.id
+    }
+
+    private fun batchTargetFor(st: StationSim): Int {
+        val op = st.operator?.let { id -> workers.firstOrNull { it.cfg.id == id } }
+            ?: workers.firstOrNull { it.stationId == st.id && !it.absent }
+        return Chaos.batchTarget(op?.cfg?.batchHabit ?: 0.4, st.cfg.batchScanMin, st.cfg.batchScanMax)
+    }
+
+    /** 下游是否在等这个站的货（断料或该品类在途为 0） */
+    private fun consumerUrged(donor: StationSim): Boolean {
+        val types = donor.cfg.produces
+        if (types.isEmpty()) return false
+        for (c in stations) {
+            if (c === donor) continue
+            val need = c.cfg.requires.filter { types.contains(it) }
+            if (need.isEmpty()) continue
+            if (c.state == "STARVED") return true
+            for (tp in need) if (c.countIn(tp) + inFlightTo(c.id, tp) <= 0) return true
+        }
+        return false
+    }
+
+    /** 触发条件：囤够批次 / 临近午休下班 / 下游催料 / 快堵死 */
+    private fun maybeScanStations() {
+        if (!onDutyNow()) return
+        val t = tod()
+        val nearBreak = (t >= cfg.shift.morningEnd - Chaos.BREAK_FLUSH_SEC && t < cfg.shift.morningEnd) ||
+            (t >= cfg.shift.end - Chaos.BREAK_FLUSH_SEC && t < cfg.shift.end)
+        for (st in stations) {
+            if (st.cfg.produces.isEmpty() || st.unscannedOut.isEmpty()) continue
+            if (stationScans.containsKey(st.id)) continue
+            if (st.inspecting) continue                         // WP-6：开工点检期间先不贴标
+            if (simSec < st.labelStateUntil) continue           // 断网降级窗口里别硬刷
+            val pile = st.unscannedOut.size
+            val batch = batchTargetFor(st)
+            val blocking = st.outTotal + st.reservedOut.values.sum() >=
+                (st.cfg.outCap - Chaos.BLOCK_FLUSH_SLACK).coerceAtLeast(1)
+            val urged = consumerUrged(st)
+            val why = when {
+                blocking -> "快堵死"
+                nearBreak -> "临近午休/下班"
+                urged -> "下游催料"
+                pile >= batch -> "囤够 $batch 件"
+                else -> null
+            } ?: continue
+            val scanner = pickScanWorker(st.id)
+            val task = StationScanTask(st.id, scanner, st.unscannedOut.toMutableList(), simSec)
+            task.nextAt = simSec + 0.5
+            task.lastProgressAt = simSec
+            stationScans[st.id] = task
+            emitEvent(
+                "batch_scan_start", "station" to st.id, "worker" to scanner, "n" to pile,
+                "why" to why, "batch" to batch,
+            )
+            pushFeed(scanner, "${st.cfg.name} 堆了 $pile 件，开扫贴标（$why）")
+            workers.firstOrNull { it.cfg.id == scanner }?.let { if (it.stationId != st.id) it.bubble = "去贴标" }
+        }
+    }
+
+    private fun stepStationScans() {
+        if (stationScans.isEmpty()) return
+        for (task in stationScans.values.toList()) {
+            val st = stations.firstOrNull { it.id == task.stationId }
+            val w = workers.firstOrNull { it.cfg.id == task.workerId }
+            if (st == null || w == null) { stationScans.remove(task.stationId); continue }
+            if (w.absent || w.intent != "work") {
+                if (simSec - task.lastProgressAt > 120) cancelStationScan(task, "工人离岗")
+                continue
+            }
+            if (!onDutyNow()) { cancelStationScan(task, "非作业时段"); continue }
+            if (!nearStation(w, st)) continue
+            if (simSec < task.retryAfter || simSec < task.nextAt) continue
+            val part = task.parts.getOrNull(task.idx)
+            if (part == null) { finishStationScan(st, task); continue }
+            if (part.serialNo != null) {                          // 已经被别处扫过
+                task.idx += 1
+                task.lastProgressAt = simSec
+                if (task.idx >= task.parts.size) finishStationScan(st, task)
+                continue
+            }
+            if (!scanOneOut(st, part, w)) {                       // 扫码失败：进 WAITING_LABEL，等窗口过去再续
+                task.retryAfter = simSec + 30
+                continue
+            }
+            task.idx += 1
+            task.lastProgressAt = simSec
+            task.nextAt = simSec + Chaos.scanPartSec(rnd)
+            if (task.idx >= task.parts.size) finishStationScan(st, task)
+        }
+    }
+
+    /** 扫一件出库：拿真实 serial_no → 实物从「未扫码堆积」移到「已扫码输出缓存」 */
+    private fun scanOneOut(st: StationSim, part: PhysicalPart, w: WorkerAgent): Boolean {
+        val k = kanban ?: return false
+        val nfc = chooseNfc(w, st.id)
+        val sn = k.scanOut(
+            st.id, w.cfg.id, nfc, part.itemType, simSec.toLong(),
+            isPhantom = false, defect = part.defect, defectCause = part.defectCause,
+        )
+        if (sn == null) {
+            markWaitingLabel(st, w.cfg.id)
+            emitEvent("scan_out_failed", "station" to st.id, "worker" to w.cfg.id, "item" to part.itemType)
+            return false
+        }
+        part.serialNo = sn
+        part.stationId = st.id
+        part.issuedAt = simSec
+        st.unscannedOut.remove(part)
+        st.outParts.add(part)
+        scanOutCount += 1
+        emitEvent(
+            "scan_out", "station" to st.id, "worker" to w.cfg.id, "nfc" to nfc,
+            "serial" to sn, "item" to part.itemType, "defect" to part.defect,
+        )
+        // 规则 5：顺手多刷一次空气件（phantom_prob 是「每次扫码」的事件概率，不乘 dt）。
+        // 现实中枪在谁手里不一定，但「爱占便宜的人在这个工站」就够触发；取本站在场最高值，
+        // 否则 W19（0.008）不在打标岗上，一班连一次空气件都刷不出来（实测 run5 = 0）。
+        val phantomP = stationPhantomProb(st, w)
+        if (phantomP > 0.0 && rnd.nextDouble() < phantomP) scanPhantom(st, w)
+        return true
+    }
+
+    /** 本站在场（含打标人）最高的 phantom_prob：枪在谁手里不知道，但人还在工位上 */
+    private fun stationPhantomProb(st: StationSim, scanner: WorkerAgent): Double {
+        var p = scanner.cfg.phantomProb
+        for (w in workers) {
+            if (w === scanner || w.absent) continue
+            if (!nearStation(w, st, 3.0)) continue
+            if (w.cfg.phantomProb > p) p = w.cfg.phantomProb
+        }
+        return p
+    }
+
+    /** 空气件：发号、计件、不扣料，外观与真码完全一致（契约 §7.3 第 5 步） */
+    private fun scanPhantom(st: StationSim, w: WorkerAgent) {
+        val k = kanban ?: return
+        val type = st.cfg.produces.firstOrNull() ?: return
+        val sn = k.scanOut(st.id, w.cfg.id, w.cfg.id, type, simSec.toLong(), isPhantom = true)
+        if (sn == null) { markWaitingLabel(st, w.cfg.id); return }
+        val p = PhysicalPart(sn, type, st.id, isPhantom = true)
+        p.issuedAt = simSec
+        st.outParts.add(p)
+        st.addOut(type)                     // 账面也凭空多一件，下游才取得到（后端同样 +1）
+        phantomCount += 1
+        phantomSightings.add(PhantomSighting(sn, type, st.id, simSec))
+        emitEvent("phantom_scan", "station" to st.id, "worker" to w.cfg.id, "serial" to sn, "item" to type)
+        pushFeed(w.cfg.id, "手一滑多扫了一下，凭空多出一张码 ${sn}")
+    }
+
+    private fun finishStationScan(st: StationSim, task: StationScanTask) {
+        stationScans.remove(st.id)
+        emitEvent("batch_scan_done", "station" to st.id, "worker" to task.workerId, "n" to task.idx)
+        val w = workers.firstOrNull { it.cfg.id == task.workerId }
+        if (w != null && w.bubble == "去贴标") w.bubble = null
+    }
+
+    private fun cancelStationScan(task: StationScanTask, why: String) {
+        stationScans.remove(task.stationId)
+        emitEvent("batch_scan_cancel", "station" to task.stationId, "worker" to task.workerId, "why" to why)
+        val w = workers.firstOrNull { it.cfg.id == task.workerId }
+        if (w != null && w.bubble == "去贴标") w.bubble = null
+    }
+
+    // ------------------------------------------------------------------
+    // WP-3 · 规则 2：搬运工到下游，逐件扫入库（exec=scanning_in）
+    // ------------------------------------------------------------------
+
+    private fun startInScan(w: WorkerAgent, dest: StationSim, lead: TransferJob) {
+        val jobsToDeliver = w.carryJobs.toMutableList()
+        val task = InScanTask(w.cfg.id, dest.id, jobsToDeliver, simSec)
+        task.nextAt = simSec + 1.0
+        // 规则 4：这一趟最多漏扫一件（每趟夹一件忘扫）
+        if (rnd.nextDouble() < w.cfg.skipScanProb) {
+            task.skipIndex = rnd.nextInt(jobsToDeliver.size)
+        }
+        inScans[w.cfg.id] = task
+        w.bubble = "扫入库"
+        emitEvent("scan_in_start", "station" to dest.id, "worker" to w.cfg.id, "n" to jobsToDeliver.size)
+    }
+
+    private fun stepInScans() {
+        if (inScans.isEmpty()) return
+        for ((wid, task) in inScans.toList()) {
+            val w = workers.firstOrNull { it.cfg.id == wid }
+            if (w == null) { inScans.remove(wid); continue }
+            val dest = stations.firstOrNull { it.id == task.dest }
+            if (dest == null) { inScans.remove(wid); w.carryJobs.clear(); continue }
+            if (w.absent || !onDutyNow()) { abortInScan(w, task); continue }
+            val g = dockOf(dest.id)
+            if (kotlin.math.hypot(w.x - g.first, w.y - g.second) > 2.0) continue
+            if (simSec < task.retryAfter || simSec < task.nextAt) continue
+            deliverOne(w, task, dest)
+            if (task.idx >= task.jobs.size) finishInScan(w, task, dest)
+        }
+    }
+
+    /** 逐件交付：扫入库 → 放料（或漏扫 / 挑出次品丢废料框） */
+    private fun deliverOne(w: WorkerAgent, task: InScanTask, dest: StationSim) {
+        val j = task.jobs.getOrNull(task.idx) ?: return
+        val k = kanban ?: return
+        val part = j.part
+        val serial = part?.serialNo
+        // 重试/跨天残留任务重放：这件实物已经入过账，绝不能再 scan/in 一次（契约 §8 只认一次）
+        if (part != null && part.scannedIn && !j.noScanIn) {
+            emitEvent(
+                "scan_in_duplicate_blocked", "station" to dest.id, "serial" to part.serialNo,
+                "item" to j.type, "worker" to w.cfg.id,
+            )
+            jobs.remove(j)
+            task.idx += 1
+            task.nextAt = simSec + Chaos.scanPartSec(rnd)
+            return
+        }
+        val skipped = task.idx == task.skipIndex && !j.noScanIn
+        if (part != null && serial != null) {
+            if (skipped) {
+                part.scannedIn = true      // 实物已计进本地缓存，看板靠后补扫补齐
+                skipScanCount += 1
+                skippedSerials.add(serial)
+                val miss = SkippedPart(serial, dest.id, j.type, j.from, simSec)
+                skippedParts.add(miss)
+                if (skippedParts.size > 200) skippedParts.removeAt(0)
+                // 实物就摆在站里、账上却少一笔：直接排进补扫队列（DISHONESTY 仍按契约照常触发）
+                if (rescanQueue.none { it.serial == serial }) rescanQueue.add(miss)
+                emitEvent(
+                    "skip_scan_in", "station" to dest.id, "worker" to w.cfg.id,
+                    "serial" to serial, "item" to j.type,
+                )
+                pushFeed(w.cfg.id, "${serial} 忘了扫入库，放下就走")
+            } else if (!j.noScanIn) {
+                // 后端已经判丢的码：先复活再扫入，否则 409
+                if (serial in lostSerials) {
+                    val back = k.revive(serial, "lost", "W01", simSec.toLong(), fromStation = j.from)
+                    if (!back) { task.retryAfter = simSec + 20; return }
+                    lostSerials.remove(serial)
+                    part.reviveCount += 1
+                    emitEvent(
+                        "lost_revive_auto", "serial" to serial, "station" to j.from,
+                        "revive_count" to part.reviveCount,
+                    )
+                }
+                if (!k.scanIn(dest.id, w.cfg.id, serial, simSec.toLong())) {
+                    markWaitingLabel(dest, w.cfg.id, serial)
+                    task.retryAfter = simSec + 30
+                    emitEvent(
+                        "scan_in_failed", "station" to dest.id, "worker" to w.cfg.id,
+                        "serial" to serial,
+                    )
+                    return
+                }
+                part.scannedIn = true
+                scanInCount += 1
+                emitEvent(
+                    "scan_in", "station" to dest.id, "worker" to w.cfg.id, "serial" to serial,
+                    "item" to j.type, "from" to j.from,
+                )
+                // 空气件骗进下游：下游留下永久正数死库存（等班长点检）
+                phantomSightings.firstOrNull { it.serial == serial && !it.handled }?.let {
+                    it.stationId = dest.id
+                }
+            }
+        }
+        // 规则 7：下游挑出次品 → 丢进工位旁废料框，班长来收
+        val discover = part != null && part.defect && !part.isPhantom && !j.noScanIn && !skipped &&
+            dest.cfg.requires.isNotEmpty() && dest.cfg.kind != "warehouse" &&
+            rnd.nextDouble() < Chaos.DEFECT_DISCOVER_PROB
+        if (discover) {
+            defectFoundCount += 1
+            part!!.stationId = dest.id
+            discardBins.getOrPut(dest.id) { mutableListOf() }.add(part)
+            emitEvent(
+                "defect_found", "station" to dest.id, "worker" to w.cfg.id,
+                "serial" to part.serialNo, "item" to j.type, "cause" to part.defectCause,
+            )
+            pushFeed(w.cfg.id, "${part.serialNo} 一看就是次品，丢进 ${dest.cfg.name} 废料框")
+        } else if (part != null && j.noScanIn) {
+            // 复活送 ST10 的次品：后端已记进 ST10 输入缓存，物理搬到就行
+            part.scannedIn = true
+            dest.addIn(j.type)
+            qaQueue.add(part)
+            emitEvent("qa_arrived", "station" to dest.id, "serial" to part.serialNo, "item" to j.type)
+        } else {
+            dest.addIn(j.type)
+        }
+        jobs.remove(j)
+        task.idx += 1
+        task.nextAt = simSec + Chaos.scanPartSec(rnd)
+    }
+
+    private fun finishInScan(w: WorkerAgent, task: InScanTask, dest: StationSim) {
+        inScans.remove(w.cfg.id)
+        w.carryJobs.clear()
+        w.bubble = null
+        emitEvent("carry_done", "worker" to w.cfg.id, "to" to dest.id, "n" to task.jobs.size)
+        pushFeed(w.cfg.id, "把 ${task.jobs.size} 件货送到 ${dest.cfg.name}")
+    }
+
+    /** 人不在岗（午饭/下班/离岗）：这批货先搁在门口，下一轮到点再续 */
+    private fun abortInScan(w: WorkerAgent, task: InScanTask) {
+        inScans.remove(w.cfg.id)
+        // 保持 dwellUntil 不动：重新开扫必须再等一小会儿，避免每 tick 建/撤任务空转
+        for (j in task.jobs) j.dwellUntil = maxOf(j.dwellUntil, simSec + 5.0)
+    }
+
+    // ------------------------------------------------------------------
+    // WP-3 · 规则 3：半路尿急/抽烟/摸鱼 → 随手把带码件丢下
+    // ------------------------------------------------------------------
+
+    private fun maybeInterruptCarrier(dt: Double) {
+        if (!onDutyNow()) return
+        for (w in workers) {
+            if (w.absent || w.carryJobs.isEmpty() || inScans.containsKey(w.cfg.id)) continue
+            val lead = w.carryJobs.first()
+            if (lead.phase != "toDst") continue
+            if (w.overrideIntent != null && tod() < w.overrideUntil) continue
+            if (simSec < w.noSlackUntil) continue
+            if (rnd.nextDouble() >= Chaos.DROP_PER_SEC * dt) continue
+            dropCarried(w)
+        }
+    }
+
+    private fun dropCarried(w: WorkerAgent) {
+        val t = tod()
+        val sh = cfg.shift
+        val lead = w.carryJobs.first()
+        val why = when {
+            w.cfg.smoker && t >= sh.smokeStart - 60 -> "smoke"
+            rnd.nextDouble() < 0.5 -> "toilet"
+            else -> "slack"
+        }
+        val serials = ArrayList<String>()
+        for (j in w.carryJobs.toList()) {
+            val p = j.part ?: continue
+            droppedParts.add(DroppedPart(p, j.from, j.to, w.x, w.y, simSec))
+            serials.add(p.serialNo ?: "?")
+            jobs.remove(j)
+        }
+        w.carryJobs.clear()
+        if (serials.isEmpty()) return
+        dropCount += serials.size
+        val target = when (why) {
+            "toilet" -> spread(cfg.zone("Z_TOILET")!!.rect, rnd.nextInt(8))
+            "smoke" -> spread(cfg.zone("Z_SMOKE")!!.rect, w.index)
+            else -> slackSpots[rnd.nextInt(slackSpots.size)]
+        }
+        w.overrideIntent = why
+        w.overrideUntil = t + 120 + rnd.nextInt(180)
+        w.overrideTarget = target
+        w.bubble = "先搁这儿"
+        emitEvent(
+            "part_dropped", "worker" to w.cfg.id, "serial" to serials.first(),
+            "serials" to serials.joinToString(","), "n" to serials.size,
+            "x" to J.n2(w.x), "y" to J.n2(w.y), "why" to why,
+            "from" to lead.from, "to" to lead.to,
+        )
+        pushFeed(w.cfg.id, "内急，把 ${serials.size} 件货随手搁在走廊（$why）")
+    }
+
+    /** 班长 W01 巡检捡丢件：后端判 LOST 后复活，最多 3 次，第 3 次亲自限时送到下游 */
+    private fun stepLostRecovery(dt: Double) {
+        if (!onDutyNow()) { recoverTarget = null; return }
+        val lead = leadWorker ?: return
+        for (d in droppedParts) if (!d.revived) d.ageOnDuty += dt
+        val cur = recoverTarget
+        if (cur != null) {
+            if (!droppedParts.contains(cur)) { recoverTarget = null; return }
+            if (kotlin.math.hypot(lead.x - cur.x, lead.y - cur.y) < 1.8) {
+                doReviveLost(lead, cur)
+                recoverTarget = null
+                lead.overrideIntent = null
+                lead.overrideTarget = null
+                lead.bubble = null
+            } else if (tod() > lead.overrideUntil) {
+                recoverTarget = null
+                lead.overrideIntent = null
+            }
+            return
+        }
+        if (lead.carryJobs.isNotEmpty() || lead.huntTarget != null) return
+        if (lead.overrideIntent != null && tod() < lead.overrideUntil) return
+        val cand = droppedParts.filter {
+            !it.revived && it.tries < Chaos.REVIVE_MAX_TRIES &&
+                it.ageOnDuty >= lostTimeoutOf(it.from) + Chaos.REVIVE_GRACE_SEC &&
+                simSec - it.lastTryAt >= Chaos.REVIVE_RETRY_SEC
+        }.minByOrNull { it.droppedAt } ?: return
+        recoverTarget = cand
+        lead.overrideIntent = "recover"
+        lead.overrideTarget = nearestWalkable(cand.x.toInt() to cand.y.toInt())
+        lead.overrideUntil = tod() + 600
+        lead.bubble = "去捡丢件"
+        emitEvent(
+            "lost_found", "by" to lead.cfg.id, "serial" to cand.part.serialNo,
+            "x" to J.n2(cand.x), "y" to J.n2(cand.y), "age" to cand.ageOnDuty.toInt(),
+        )
+    }
+
+    private fun doReviveLost(lead: WorkerAgent, d: DroppedPart) {
+        val part = d.part
+        val sn = part.serialNo ?: run { droppedParts.remove(d); return }
+        d.lastTryAt = simSec
+        d.tries += 1
+        val ok = kanban?.revive(sn, "lost", lead.cfg.id, simSec.toLong(), fromStation = d.from) ?: true
+        if (!ok) {
+            emitEvent("lost_revive_failed", "serial" to sn, "station" to d.from, "try" to d.tries)
+            if (d.tries >= Chaos.REVIVE_MAX_TRIES) {
+                // 后端始终不认（比如被别的路径结案）：把件放回上游码区，别让产线永远缺件
+                val src = stations.firstOrNull { it.id == d.from }
+                if (src != null) {
+                    part.stationId = src.id
+                    src.outParts.add(part)
+                    src.addOut(part.itemType)
+                }
+                droppedParts.remove(d)
+                emitEvent("lost_giveup", "serial" to sn, "station" to d.from)
+            }
+            return
+        }
+        d.revived = true
+        droppedParts.remove(d)
+        lostSerials.remove(sn)
+        lostReviveCount += 1
+        part.reviveCount += 1
+        emitEvent(
+            "lost_revived", "serial" to sn, "station" to d.from, "to" to d.to,
+            "revive_count" to part.reviveCount, "by" to lead.cfg.id,
+        )
+        pushFeed(lead.cfg.id, "在走廊捡到 $sn，第 ${part.reviveCount} 次复活，送 ${d.to}")
+        val escort = part.reviveCount >= Chaos.REVIVE_ESCORT_AT
+        val j = TransferJob(++partSeq, part.itemType, d.from, d.to, "toDst", lead.x, lead.y, part = part)
+        j.dwellUntil = simSec + 1.0
+        jobs.add(j)
+        val carrier = if (escort) lead
+        else carriers.firstOrNull { it.carryJobs.isEmpty() && !it.absent } ?: lead
+        if (escort) emitEvent("lost_escort", "serial" to sn, "by" to lead.cfg.id, "to" to d.to)
+        j.carrier = carrier
+        carrier.carryJobs.add(j)
+        if (carrier === lead) {
+            lead.overrideIntent = null
+            lead.overrideTarget = null
+            lead.bubble = "亲自送过去"
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // WP-3 · 规则 7：次品 → 废料框 → W01 送 ST10 → 妹红返修/报废
+    // ------------------------------------------------------------------
+
+    private fun stepQaFlow() {
+        if (!onDutyNow()) return
+        val lead = leadWorker ?: return
+        // ① 班长把废料框里的次品 revive(qa) 送 ST10
+        if (recoverTarget == null && lead.carryJobs.isEmpty() && lead.huntTarget == null) {
+            val pending = discardBins.entries.firstOrNull { it.value.isNotEmpty() }
+            if (pending != null && (lead.overrideIntent == null || lead.overrideIntent == "qa_revive")) {
+                val sid = pending.key
+                val g = dockCell(sid)
+                if (kotlin.math.hypot(lead.x - (g.first + 0.5), lead.y - (g.second + 0.5)) < 2.0) {
+                    doReviveQa(lead, sid, pending.value.first())
+                    lead.overrideIntent = null
+                    lead.overrideTarget = null
+                } else {
+                    lead.overrideIntent = "qa_revive"
+                    lead.overrideTarget = g
+                    lead.overrideUntil = tod() + 600
+                    lead.bubble = "去收次品"
+                }
+            }
+        }
+        // ② ST10 的 W22 逐件结案
+        if (qaQueue.isEmpty() || simSec < nextQaAt) return
+        val qa = workers.firstOrNull { it.cfg.id == "W22" } ?: return
+        val st10 = stations.firstOrNull { it.id == "ST10" } ?: return
+        if (qa.absent || qa.intent != "work" || !nearStation(qa, st10, 4.0)) return
+        resolveOneQa(qa, st10)
+    }
+
+    private fun doReviveQa(lead: WorkerAgent, stationId: String, part: PhysicalPart) {
+        val sn = part.serialNo
+        val bin = discardBins[stationId]
+        if (sn == null) { bin?.remove(part); return }
+        val ok = kanban?.revive(sn, "qa", lead.cfg.id, simSec.toLong(), fromStation = stationId) ?: true
+        bin?.remove(part)
+        if (!ok) {
+            emitEvent("qa_revive_failed", "serial" to sn, "station" to stationId)
+            return
+        }
+        emitEvent(
+            "defect_to_qa", "serial" to sn, "station" to stationId, "by" to lead.cfg.id,
+            "item" to part.itemType,
+        )
+        pushFeed(lead.cfg.id, "${sn} 从废料框里拎出来送 ST10 返修")
+        val j = TransferJob(
+            ++partSeq, part.itemType, stationId, "ST10", "toDst", lead.x, lead.y,
+            part = part, noScanIn = true,
+        )
+        j.dwellUntil = simSec + 1.0
+        jobs.add(j)
+        val carrier = carriers.firstOrNull { it.carryJobs.isEmpty() && !it.absent } ?: lead
+        j.carrier = carrier
+        carrier.carryJobs.add(j)
+    }
+
+    private fun resolveOneQa(operator: WorkerAgent, st10: StationSim) {
+        val part = qaQueue.firstOrNull() ?: return
+        val sn = part.serialNo ?: run { qaQueue.remove(part); return }
+        val repaired = rnd.nextDouble() < Chaos.QA_REPAIR_PROB
+        val fault = if (repaired) null else if (rnd.nextDouble() < Chaos.QA_LABOR_PROB) "labor" else "skill"
+        val ok = kanban?.qaResolve(sn, if (repaired) "repaired" else "scrapped", fault, simSec.toLong()) ?: true
+        if (!ok) {
+            nextQaAt = simSec + 60
+            emitEvent("qa_resolve_failed", "serial" to sn)
+            return
+        }
+        qaQueue.remove(part)
+        qaResolvedCount += 1
+        st10.addIn(part.itemType, -1)
+        if (repaired) {
+            part.repairCount += 1
+            repairCount += 1
+            stations.firstOrNull { it.id == "ST09" }?.addIn(part.itemType)
+            emitEvent(
+                "repair_done", "serial" to sn, "station" to "ST10", "to" to "ST09",
+                "item" to part.itemType, "repair_count" to part.repairCount,
+            )
+            pushFeed(operator.cfg.id, "${sn} 修好了，打标 修复x${part.repairCount} 回流成品仓")
+        } else {
+            scrapCount += 1
+            emitEvent("qa_scrapped", "serial" to sn, "station" to "ST10", "fault" to fault)
+            pushFeed(operator.cfg.id, "${sn} 修不好，报废（$fault）")
+        }
+        nextQaAt = simSec + Chaos.QA_RESOLVE_SEC
+    }
+
+    // ------------------------------------------------------------------
+    // WP-3 · 规则 4/5 收尾：班长点检核账（spot_check）
+    // ------------------------------------------------------------------
+
+    private fun stepSpotChecks() {
+        if (!onDutyNow()) { spotTask = null; return }
+        val lead = leadWorker ?: return
+        val cur = spotTask
+        if (cur == null) {
+            if (lead.carryJobs.isNotEmpty() || lead.huntTarget != null || recoverTarget != null) return
+            if (lead.overrideIntent != null && tod() < lead.overrideUntil) return
+            val neg = negativeSightings.firstOrNull {
+                !it.handled && simSec - it.createdAt >= Chaos.SPOT_CHECK_MIN_AGE &&
+                    simSec - (spotCheckCooldown["${it.stationId}/${it.itemType}"] ?: -1e9) >
+                    Chaos.SPOT_CHECK_COOLDOWN_SEC
+            }
+            val ph = phantomSightings.firstOrNull {
+                !it.handled && simSec - it.createdAt >= Chaos.PHANTOM_CHECK_MIN_AGE
+            }
+            val task = when {
+                ph != null -> SpotTask(ph.stationId, ph.itemType, ph.serial, "phantom")
+                neg != null -> SpotTask(neg.stationId, neg.itemType, neg.serial, "negative")
+                else -> return
+            }
+            spotTask = task
+            lead.overrideIntent = "spot_check"
+            lead.overrideTarget = dockCell(task.stationId)
+            lead.overrideUntil = tod() + 900
+            lead.bubble = if (task.kind == "rescan") "去补扫" else "去核账"
+            return
+        }
+        if (lead.carryJobs.isNotEmpty() || lead.huntTarget != null) { spotTask = null; return }
+        val g = dockCell(cur.stationId)
+        if (kotlin.math.hypot(lead.x - (g.first + 0.5), lead.y - (g.second + 0.5)) < 2.2) {
+            doSpotCheck(lead, cur)
+            spotTask = null
+            lead.overrideIntent = null
+            lead.overrideTarget = null
+            lead.bubble = null
+        } else if (tod() > lead.overrideUntil) {
+            spotTask = null
+            lead.overrideIntent = null
+        }
+    }
+
+    /** 班长补扫：把漏扫的实物补登记，账面负库存自然回正（契约 §8 的 scan/in 迟扫场景） */
+    private fun doRescan(lead: WorkerAgent, task: SpotTask) {
+        val sn = task.serial ?: return
+        val skip = skippedParts.firstOrNull { it.serial == sn }
+        if (!rescanBy(lead.cfg.id, task.stationId, task.itemType, sn, skip?.from)) {
+            emitEvent("rescan_failed", "station" to task.stationId, "serial" to sn)
+            return
+        }
+        negativeSightings.filter { it.stationId == task.stationId && it.itemType == task.itemType && !it.handled }
+            .forEach { it.handled = true }
+        emitEvent(
+            "rescan_in", "station" to task.stationId, "serial" to sn,
+            "item" to task.itemType, "by" to lead.cfg.id,
+        )
+        pushFeed(lead.cfg.id, "把漏扫的 ${sn} 补扫进 ${task.stationId}，账平了")
+    }
+
+    /** 补扫一件：后端已经判丢的先复活，再 scan/in；返回是否补成功 */
+    private fun rescanBy(
+        workerId: String,
+        stationId: String,
+        itemType: String,
+        serial: String,
+        fromStation: String?,
+    ): Boolean {
+        val k = kanban ?: return false
+        if (serial in lostSerials) {
+            if (!k.revive(serial, "lost", workerId, simSec.toLong(), fromStation = fromStation)) return false
+            lostSerials.remove(serial)
+        }
+        if (!k.scanIn(stationId, workerId, serial, simSec.toLong())) return false
+        scanInCount += 1
+        skippedParts.removeAll { it.serial == serial }
+        rescanQueue.removeAll { it.serial == serial }
+        skippedSerials.remove(serial)
+        return true
+    }
+
+    /**
+     * 现场补扫：负库存告警来自漏扫，工位上的操作工顺手把实物补登记（比等班长走过来快，
+     * 也不至于让账面一直负着刷屏）。班长照旧会到场核账（规则 4 的 spot_check）。
+     */
+    private fun stepRescanQueue() {
+        if (rescanQueue.isEmpty() || !onDutyNow()) return
+        for (req in rescanQueue.toList()) {
+            if (simSec - req.at < Chaos.RESCAN_MIN_AGE) continue
+            val st = stations.firstOrNull { it.id == req.stationId }
+            if (st == null) { rescanQueue.remove(req); continue }
+            val op = st.operator?.let { id -> workers.firstOrNull { it.cfg.id == id } }
+            val actor = op ?: leadWorker ?: continue
+            if (actor.absent) continue
+            if (actor !== leadWorker && !nearStation(actor, st, 3.0)) continue
+            if (rescanBy(actor.cfg.id, st.id, req.itemType, req.serial, req.from)) {
+                emitEvent(
+                    "rescan_in", "station" to st.id, "serial" to req.serial,
+                    "item" to req.itemType, "by" to actor.cfg.id,
+                )
+                pushFeed(actor.cfg.id, "把漏扫的 ${req.serial} 补扫进 ${st.cfg.name}，账平了")
+                negativeSightings
+                    .filter { it.stationId == st.id && it.itemType == req.itemType && !it.handled }
+                    .forEach { it.handled = true }
+            } else {
+                rescanQueue.remove(req)
+                emitEvent("rescan_failed", "station" to st.id, "serial" to req.serial)
+            }
+        }
+    }
+
+    private fun doSpotCheck(lead: WorkerAgent, task: SpotTask) {
+        val st = stations.firstOrNull { it.id == task.stationId } ?: return
+        // 账本里没有对应品类就扣不出东西：来料仓/返修站 requires 为空；空气件的品类若不在本站
+        // requires 里，说明它从未进过本站 in_buf（只是在本站被刷出来的码）。硬打 delta=-1 只会
+        // 把 ST01/该品类扣成负数，那不是真实领料。这里只销线索、不写负数。
+        val itemInLedger = st.cfg.requires.contains(task.itemType)
+        if (st.cfg.requires.isEmpty() || (task.kind == "phantom" && !itemInLedger)) {
+            negativeSightings.filter { it.stationId == st.id && it.itemType == task.itemType && !it.handled }
+                .forEach { it.handled = true }
+            phantomSightings.filter { it.stationId == st.id && it.itemType == task.itemType && !it.handled }
+                .forEach { it.handled = true }
+            emitEvent(
+                "spot_check_skipped", "station" to st.id, "item" to task.itemType,
+                "kind" to task.kind, "why" to "no_in_ledger",
+            )
+            pushFeed(lead.cfg.id, "${st.cfg.name} 没有入库流水，账面扣不动，记条线索算了")
+            return
+        }
+        val accountable = st.operator ?: "W01"
+        val report = "班长点检 ${st.cfg.name} ${task.itemType}：账实不符（${task.kind}）" +
+            "${task.serial?.let { "，件号 $it" } ?: ""}，按契约 delta=-1 记账"
+        val ok = kanban?.spotCheck(
+            st.id, task.itemType, report, accountable, lead.cfg.id, simSec.toLong(),
+        ) ?: true
+        spotCheckCooldown["${st.id}/${task.itemType}"] = simSec
+        if (!ok) {
+            emitEvent("spot_check_failed", "station" to st.id, "item" to task.itemType)
+            return
+        }
+        spotCheckCount += 1
+        negativeSightings.filter { it.stationId == st.id && it.itemType == task.itemType && !it.handled }
+            .forEach { it.handled = true }
+        phantomSightings.filter { it.stationId == st.id && it.itemType == task.itemType && !it.handled }
+            .forEach { it.handled = true }
+        emitEvent(
+            "spot_check", "station" to st.id, "item" to task.itemType, "kind" to task.kind,
+            "serial" to task.serial, "by" to lead.cfg.id, "report" to report,
+        )
+        pushFeed(lead.cfg.id, "${st.cfg.name} ${task.itemType} 账实不符，按 -1 记账并扣 ${accountable}")
+    }
+
+    // ------------------------------------------------------------------
+    // WP-3 · 规则 6 前置：空岗派人代班（无证顶班才会出借卡/无证 HSE）
+    // ------------------------------------------------------------------
+
+    private fun maybeDispatchCover(dt: Double) {
+        // 还岗：到点、下班、或原岗位已经有人（工站不再 UNATTENDED）就交回去
+        for ((wid, v) in coverers.toList()) {
+            val st = stations.firstOrNull { it.id == v.first }
+            val aged = simSec - (v.second - Chaos.COVER_SEC)
+            // 只有「别人接管了这个工站」才算还岗；顶班的人自己杵着不算，否则会来回甩
+            val relieved = simSec >= v.second ||
+                (st != null && st.operator != null && st.operator != wid && aged > Chaos.COVER_MIN_SEC)
+            if (!relieved) continue
+            coverers.remove(wid)
+            workers.firstOrNull { it.cfg.id == wid }?.stationId = coverOrigin.remove(wid)
+        }
+        if (!onDutyNow()) return
+        // 早会/集体活动期间全员离岗，不是「单点空岗」，别把人从会场派出去乱顶班
+        val meetingEnd = cfg.shift.start + cfg.shift.meetingMinutes * 60
+        if (inWindow(tod(), cfg.shift.start, meetingEnd)) return
+        val holes = stations.count { it.cfg.requires.isNotEmpty() && !it.cfg.auto && it.state == "UNATTENDED" }
+        if (holes > 2) return                       // 三站以上同时没人 = 集体离岗，不派
+        for (st in stations) {
+            if (st.cfg.requires.isEmpty() || st.cfg.auto) continue
+            if (st.state != "UNATTENDED") continue
+            if (simSec - (unattendedSince[st.id] ?: simSec) < Chaos.COVER_UNATTENDED_SEC) continue
+            if (coverers.values.any { it.first == st.id }) continue
+            if (rnd.nextDouble() >= Chaos.COVER_PER_SEC * dt) continue
+            val cands = workers.filter { w ->
+                !w.absent && (w.cfg.role == "worker" || w.cfg.role == "intern") &&
+                    w.patrolRoute.isEmpty() && w.huntTarget == null && w.carryJobs.isEmpty() &&
+                    (w.overrideIntent == null || w.overrideIntent == "work") &&
+                    !isCertified(w, st.id) && w.stationId != st.id &&
+                    !w.cfg.job.contains("所长") && !w.cfg.job.contains("厂报") &&
+                    !w.cfg.job.contains("办公室") && !w.cfg.job.contains("配方") &&
+                    // 不能把别人工站唯一的人抽走，否则空岗会连锁传染
+                    w.stationId?.let { sid ->
+                        stations.firstOrNull { it.id == sid }?.operator != w.cfg.id
+                    } != false
+            }
+            // 实习生先上（规则 6 的主角），其次线边工人，最后才是游走岗
+            val cand = cands.firstOrNull { it.cfg.role == "intern" }
+                ?: cands.firstOrNull { it.stationId != null }
+                ?: cands.firstOrNull()
+                ?: continue
+            coverOrigin[cand.cfg.id] = cand.stationId
+            cand.stationId = st.id
+            coverers[cand.cfg.id] = st.id to (simSec + Chaos.COVER_SEC)
+            coverCount += 1
+            emitEvent(
+                "cover_dispatch", "worker" to cand.cfg.id, "station" to st.id,
+                "cert" to isCertified(cand, st.id),
+            )
+            pushFeed(cand.cfg.id, "${st.cfg.name} 没人盯着，被叫去顶班")
+        }
+    }
+
+    // ---------------------------------------------------------------- 小工具
+
+    private val leadWorker: WorkerAgent?
+        get() = workers.firstOrNull { it.cfg.role == "lead" }
+
+    private var recoverTarget: DroppedPart? = null
+    private var spotTask: SpotTask? = null
+
+    private fun lostTimeoutOf(stationId: String): Double =
+        (stations.firstOrNull { it.id == stationId }?.cfg?.lostTimeoutSec ?: 300).toDouble()
+
+    private fun nearStation(w: WorkerAgent, st: StationSim, tol: Double = 3.0): Boolean {
+        val c = st.cfg.workPos
+        return kotlin.math.abs(w.x - (c.first + 0.5)) < tol &&
+            kotlin.math.abs(w.y - (c.second + 0.5)) < tol
+    }
+
     // ---------------------------------------------------------------- 主循环
 
     fun step(dtSec: Double) {
         if (dtSec <= 0) return
-        simSec += dtSec
+        // UNIX 式累加：整数进 simUnix，小数余量留着（20Hz 的 0.5s 步长不丢秒）
+        simUnixFrac += dtSec
+        if (simUnixFrac >= 1.0) {
+            val whole = simUnixFrac.toLong()
+            simUnix += whole
+            simUnixFrac -= whole
+        }
         tick += 1
+        // 跨日重置：dayIndex 变化 → 早会/吸烟/工站与灭火器点检等每日状态全部归零
+        if (dayIndex != lastDayIndex) {
+            lastDayIndex = dayIndex
+            resetDailyState()
+        }
 
+        maybeClock()
         handleSchedule()
         for (w in workers) updateWorker(w, dtSec)
         for (s in stations) stepStation(s, dtSec)
+        stepExtinguishers()
+        // ---- WP-3 混乱 AI（八条规则的行为层，逻辑集中在下面各 step 函数里）
+        maybeDispatchCover(dtSec)      // 规则 6 前置：空岗派人代班（无证顶班）
+        maybeScanStations()            // 规则 1：囤够批次/催料/临休 → 批量扫码
+        stepStationScans()             // 规则 1/5：逐件 scan/out，偶发空气件
+        maybeInterruptCarrier(dtSec)   // 规则 3：搬半路去厕所/抽烟 → 丢件
         tryCatchSlackers(dtSec)
         // 记录每站「无人值守」开始时刻（查岗要等空岗满 90 秒）
         for (st in stations) {
@@ -429,13 +1528,141 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         tryQuestionUpstream(dtSec)
         updateHunts(dtSec)
         updateTransfers(dtSec)
+        stepInScans()                  // 规则 2/4：到下游逐件 scan/in（偶发漏扫）
+        stepLostRecovery(dtSec)        // 规则 3：班长捡丢件复活（最多 3 次）
+        stepQaFlow()                   // 规则 7：次品送 ST10、妹红返修/报废
+        stepRescanQueue()              // 规则 4：漏扫件现场补扫，负库存回正
+        stepSpotChecks()               // 规则 4/5：班长点检核账 / 坐实空气件
         emitStationEvents()
         writeFrame()
+    }
+
+    // ------------------------------------------------ WP-6 每日点检（工站 + 灭火器）
+
+    /** 跨日重置：早会/吸烟/工站点检/灭火器点检归零；摸鱼/上厕所冷却不重置 */
+    private fun resetDailyState() {
+        didShiftStart = false
+        didMeeting = false
+        didCleanup = false
+        didShiftEnd = false
+        didPreShift = false
+        for (s in stations) {
+            s.inspectedToday = false
+            s.inspecting = false
+            s.inspectUntil = -1.0
+            s.inspectWorker = null
+            s.inspectBubble = null
+        }
+        for (e in extinguishers) {
+            e.inspectedToday = false
+            e.inspectingBy = null
+            e.inspectUntil = -1.0
+            e.inspectBubble = null
+        }
+        for (w in workers) {
+            w.smokeDone = false
+            if (w.patrolRoute.isNotEmpty()) w.patrolIdx = 0
+        }
+        emitEvent("day_rollover", "day" to dayIndex + 1, "date" to simDateStr())
+        pushFeed("SYS", "跨日 ${simDateStr()}（第 ${dayIndex + 1} 天）")
+    }
+
+    /** 形式主义点检：80% 闭眼秒勾 1~2s；20% 认真看 6~10s（结果恒为 ok） */
+    private fun rollInspect(): Pair<Double, Boolean> {
+        val honest = rnd.nextDouble() >= 0.8
+        val dur = if (honest) 6.0 + rnd.nextDouble() * 4.0 else 1.0 + rnd.nextDouble()
+        return dur to honest
+    }
+
+    private fun inspectBubble(honest: Boolean, what: String): String =
+        if (honest) "${what}点检中…" else "全正常✔（闭眼秒勾）"
+
+    /** 返回 true：本 tick 该工站在点检中（不产出，但按正常作业算，不报 UNATTENDED） */
+    private fun stepStationInspect(s: StationSim, present: List<WorkerAgent>): Boolean {
+        val meetingEnd = cfg.shift.start + cfg.shift.meetingMinutes * 60
+        if (s.inspectedToday || s.cfg.auto || present.isEmpty()) return false
+        if (!onDutyNow() || tod() < meetingEnd) return false
+        if (!s.inspecting) {
+            val (dur, honest) = rollInspect()
+            s.inspecting = true
+            s.inspectUntil = simSec + dur
+            s.inspectDuration = dur
+            s.inspectHonest = honest
+            s.inspectWorker = present.first().cfg.id
+            s.inspectBubble = inspectBubble(honest, "开机")
+        }
+        if (simSec < s.inspectUntil) return true
+        s.inspecting = false
+        s.inspectedToday = true
+        val wid = s.inspectWorker ?: present.first().cfg.id
+        emitDailyInspect("station", s.id, wid, s.inspectHonest, s.inspectDuration)
+        pushFeed(wid, "${s.cfg.name} 开工点检完成")
+        s.inspectWorker = null
+        s.inspectBubble = null
+        return false
+    }
+
+    /** 安全员 W02 巡逻路过灭火器 1.2 格内 → 自动点检（与工站共用 daily_inspect 事件） */
+    private fun stepExtinguishers() {
+        val safety = workers.firstOrNull { it.cfg.role == "safety" && !it.absent } ?: return
+        val meetingEnd = cfg.shift.start + cfg.shift.meetingMinutes * 60
+        if (!onDutyNow() || tod() < meetingEnd) return
+        for (e in extinguishers) {
+            if (e.inspectedToday) continue
+            if (e.inspectingBy == null) {
+                val dx = safety.x - (e.cfg.pos.first + 0.5)
+                val dy = safety.y - (e.cfg.pos.second + 0.5)
+                if (kotlin.math.hypot(dx, dy) > 1.2) continue
+                val (dur, honest) = rollInspect()
+                e.inspectingBy = safety.cfg.id
+                e.inspectUntil = simSec + dur
+                e.inspectDuration = dur
+                e.inspectHonest = honest
+                e.inspectBubble = inspectBubble(honest, "灭火器")
+            }
+            if (simSec >= e.inspectUntil) {
+                e.inspectedToday = true
+                emitDailyInspect(
+                    "extinguisher", e.cfg.id, e.inspectingBy ?: safety.cfg.id,
+                    e.inspectHonest, e.inspectDuration,
+                )
+                pushFeed(safety.cfg.id, "${e.cfg.name} 点检完成")
+                e.inspectingBy = null
+                e.inspectBubble = null
+            }
+        }
+    }
+
+    /** 落一条 JSONL daily_inspect（字段严格按 WP-6：不含 tick/kind） */
+    private fun emitDailyInspect(
+        targetType: String,
+        targetId: String,
+        workerId: String,
+        honest: Boolean,
+        durationSec: Double,
+    ) {
+        dailyInspectCount += 1
+        val line = "{\"type\":\"daily_inspect\",\"sim_unix\":" + simUnix +
+            ",\"sim_date\":\"" + J.esc(simDateStr()) + "\"" +
+            ",\"t\":\"" + clockStr(tod()) + "\"" +
+            ",\"target_type\":\"" + J.esc(targetType) + "\"" +
+            ",\"target_id\":\"" + J.esc(targetId) + "\"" +
+            ",\"worker_id\":\"" + J.esc(workerId) + "\"" +
+            ",\"result\":\"ok\",\"honest\":" + honest +
+            ",\"duration_sec\":" + String.format(Locale.ROOT, "%.1f", durationSec) + "}"
+        onLine?.invoke(line)
+        onInspectLine?.invoke(line)
     }
 
     private fun handleSchedule() {
         val t = tod()
         val sh = cfg.shift
+        // 跨日后重新排队进厂：07:30（提前 30 分钟）清掉昨天的刷卡标记
+        val preShiftStart = sh.start - 30 * 60
+        if (!didPreShift && t >= preShiftStart && t < sh.start) {
+            didPreShift = true
+            for (w in workers) w.gateLogged = false
+        }
         if (!didShiftStart && t >= sh.start) {
             didShiftStart = true
             emitEvent("shift_start", "shift" to "day", "people" to workers.count { !it.absent })
@@ -475,6 +1702,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         // stationId 是工位归属（排班），不随临时意图清空；d.stationId 只用于渲染
         if (d.intent == "work" && d.stationId != null) w.stationId = d.stationId
         w.bubble = d.bubble
+        // WP-2：打标机拿不到码 → 气泡顶住（仅展示，不改任何行为判断）
+        if (simSec < w.labelBubbleUntil || labelBlocked(w.stationId)) w.bubble = labelBubble
 
         if (w.absent) {
             w.exec = "waiting"
@@ -498,6 +1727,28 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 pushFeed(w.cfg.id, "刷卡出厂")
             }
         }
+        // WP-3：新增 exec 只影响前端展示与节拍，不参与任何状态机判定
+        val labelTask = stationScans.values.firstOrNull { it.workerId == w.cfg.id }
+        if (labelTask != null && w.intent == "work") {
+            val st = stations.firstOrNull { it.id == labelTask.stationId }
+            if (st != null && nearStation(w, st)) w.exec = "scanning"
+        }
+        val inTask = inScans[w.cfg.id]
+        if (inTask != null && w.intent == "carry") {
+            val g = dockOf(inTask.dest)
+            if (kotlin.math.hypot(w.x - g.first, w.y - g.second) < 2.0) w.exec = "scanning_in"
+        }
+        // WP-6：每日开工前点检 → exec=inspecting（工站与灭火器共用）
+        val inspStation = stations.firstOrNull { it.inspecting && it.inspectWorker == w.cfg.id }
+        if (inspStation != null && nearStation(w, inspStation)) {
+            w.exec = "inspecting"
+            w.bubble = inspStation.inspectBubble
+        }
+        val extTask = extinguishers.firstOrNull { it.inspectingBy == w.cfg.id }
+        if (extTask != null) {
+            w.exec = "inspecting"
+            w.bubble = extTask.inspectBubble
+        }
     }
 
     private fun decide(w: WorkerAgent, t: Int, dt: Double): Desired {
@@ -519,6 +1770,10 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         if (hunt != null) {
             return Desired("work", ((hunt.x.toInt()).coerceAtLeast(0)) to ((hunt.y.toInt()).coerceAtLeast(0)), null, "去揪人")
         }
+
+        // 0.6 WP-6：正在点检灭火器 → 站定点位旁看完（1~10 模拟秒），不做别的
+        val extTask = extinguishers.firstOrNull { it.inspectingBy == w.cfg.id }
+        if (extTask != null) return Desired("work", extTask.cfg.pos, null, "点检灭火器")
 
         // 1. 午休：先食堂吃饭（40 分钟），再回宿舍睡午觉
         if (inWindow(t, sh.morningEnd, sh.afternoonStart)) {
@@ -577,12 +1832,24 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 "toilet" -> "去厕所"
                 "slack" -> "摸鱼中"
                 "smoke" -> "抽烟"
+                "recover" -> "去捡丢件"
+                "spot_check" -> "去核账"
+                "qa_revive" -> "去收次品"
                 else -> null
             })
         }
         if (ov != null) {
             w.overrideIntent = null
             w.overrideTarget = null
+        }
+        // 5.5 WP-3 规则 1：被派去贴标 → 走到该工站（不改自己的工位归属，只是临时差事）
+        val labelTask = stationScans.values.firstOrNull { it.workerId == w.cfg.id }
+        if (labelTask != null) {
+            val st = stations.firstOrNull { it.id == labelTask.stationId }
+            if (st != null) {
+                val bubble = if (nearStation(w, st)) "贴标中" else "去贴标"
+                return Desired("work", st.cfg.workPos, null, bubble)
+            }
         }
         // 6. 上工
         if (t >= sh.start) {
@@ -1085,6 +2352,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         val cleanup = tod() >= cfg.shift.end - cfg.shift.cleanupMinutes * 60 && tod() < cfg.shift.end
         val eff = if (cleanup) 0.5 else 1.0
 
+        // WP-6：早会后、当天首次投产前必须先点检；点检中按正常作业算（不告警、不产出）
+        if (stepStationInspect(s, present)) {
+            s.state = "RUNNING"
+            return
+        }
+
         // 仓库：自动补货（无限库存，只受 out_cap 限制）
         if (c.kind == "warehouse") {
             refillWarehouse(s, dt)
@@ -1122,6 +2395,14 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             s.state = if (s.holdOutput) "BLOCKED" else "RUNNING"
             return
         }
+        // 出库位已满就不许开工：否则本周期扣掉的料会随「产物放不下」一起蒸发，
+        // 而看板只在 scan/out 时扣 in_buf，账面输入缓存会永久多出一份（实测 ST03 两班 +357）。
+        if (s.outTotal >= c.outCap) {
+            s.holdOutput = true
+            s.state = "BLOCKED"
+            s.lastBlockedReason = "out_cap"
+            return
+        }
         val lacking = c.requires.filter { s.countIn(it) <= 0 }
         if (lacking.isNotEmpty()) {
             s.state = "STARVED"
@@ -1141,10 +2422,23 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         // 每 cycle_ticks 补 produces.size 件（均摊到各料号）
         s.progress += dt.toDouble() / c.cycleTicks * c.produces.size
         while (s.progress >= 1.0) {
+            val target = c.produces.minByOrNull { s.countOut(it) } ?: return
+            // 货架只囤少量：囤满出库区会让原料在「已出库未扫入」里放超过 lost_timeout 被误判丢件
+            if (s.outTotal >= c.outCap || s.countOut(target) >= Chaos.RAW_SHELF_TARGET) {
+                s.progress = 1.0
+                return
+            }
             s.progress -= 1.0
-            val target = c.produces.minByOrNull { s.countOut(it) } ?: break
-            if (s.outTotal >= c.outCap) break
             s.addOut(target)
+            // WP-3 规则 1 前置：仓库出料也必须是「实物」，先囤在未扫码区，等仓管批量 scan/out 打码。
+            // 之前这里只有计数没有实物，下游一直漏扫、扣成负数（联机实测 149 条 DISHONESTY 的根因）。
+            val part = PhysicalPart(null, target, s.id)
+            if (rnd.nextDouble() < Chaos.RAW_DEFECT_PROB) {      // 供应商来料隐蔽损坏
+                part.defect = true
+                part.defectCause = "supplier"
+                defectMadeCount += 1
+            }
+            s.unscannedOut.add(part)
         }
     }
 
@@ -1156,12 +2450,21 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             // 另一种永远进不来 → 永久 STARVED 死锁（实测踩过）。
             // 在途也要计入，否则会在传送途中超收。
             if (s.countIn(p) + inFlightTo(s.id, p) >= c.inCap) continue
-            val donor = stations.firstOrNull {
-                it !== s && it.cfg.produces.contains(p) && it.countOut(p) - it.countReserved(p) > 0
-            } ?: continue
+            val donor = stations.firstOrNull { it !== s && it.cfg.produces.contains(p) } ?: continue
+            // WP-3：只搬「已经扫码打标、带真实 serial_no」的实物。
+            // 未扫码堆积（unscannedOut）在打标之前不能往下游走，否则下游扫不进、账越扣越负。
+            val part = donor.outParts
+                .filter { it.itemType == p && !it.reserved }
+                .minByOrNull { it.issuedAt }
+                ?: continue
+            part.reserved = true
             donor.reservedOut[p] = donor.countReserved(p) + 1   // 只预留，不真扣，上游才看得到堵
             val a = dockOf(donor.id)
-            if (jobs.size < 400) jobs.add(TransferJob(++partSeq, p, donor.id, s.id, "waiting", a.first, a.second))
+            if (jobs.size < 400) {
+                jobs.add(
+                    TransferJob(++partSeq, p, donor.id, s.id, "waiting", a.first, a.second, part = part),
+                )
+            }
         }
     }
 
@@ -1203,7 +2506,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             if (free != null) {
                 val route = jobs.filter { it.carrier == null && it.from == job.from && it.to == job.to }
                 val oldest = route.maxOfOrNull { it.age } ?: 0.0
-                if (route.size < 3 && oldest < 90.0) continue   // 攒够 3 件或等 90 秒才发车（原 20s 会让批量规则失效）
+                // WP-3：打标后下游等不起 90 秒，60 秒还没凑够 3 件也发车（不改变「一趟最多 4 件」）
+                if (route.size < 3 && oldest < 60.0) continue
                 val same = route.take(MAX_CARRY)
                 for (j in same) {
                     j.carrier = free
@@ -1211,7 +2515,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                     free.carryJobs.add(j)
                 }
                 emitEvent(
-                    "carry_assign", "worker" to free.cfg.id, "type" to job.type,
+                    "carry_assign", "worker" to free.cfg.id, "item" to job.type,
                     "from" to job.from, "to" to job.to, "n" to same.size,
                 )
             }
@@ -1219,6 +2523,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         // ② 推进：按第一位任务的阶段走，到位后成批切换 / 交付
         for (w in workers) {
             if (w.carryJobs.isEmpty()) continue
+            if (inScans.containsKey(w.cfg.id)) continue          // 正在下游逐件扫入库，别打断
             val lead = w.carryJobs.first()
             val g = if (lead.phase == "toSrc") dockOf(lead.from) else dockOf(lead.to)
             val near = kotlin.math.hypot(w.x - g.first, w.y - g.second) < 1.2
@@ -1232,22 +2537,29 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                         val left = (d.countReserved(j.type) - 1).coerceAtLeast(0)
                         if (left == 0) d.reservedOut.remove(j.type) else d.reservedOut[j.type] = left
                         d.outBuf[j.type] = (d.countOut(j.type) - 1).coerceAtLeast(0)
+                        // WP-3：实物跟着任务走（只在 pullInputs 里挑过已打标的件）
+                        val p = j.part
+                        if (p != null) {
+                            d.outParts.remove(p)
+                            p.reserved = false
+                        }
                     }
                     j.phase = "toDst"
                     j.dwellUntil = simSec + 2.0 + 0.5 * w.carryJobs.size
                 }
-                emitEvent("carry_pickup", "worker" to w.cfg.id, "type" to lead.type, "from" to lead.from, "n" to w.carryJobs.size)
+                emitEvent(
+                    "carry_pickup", "worker" to w.cfg.id, "item" to lead.type,
+                    "from" to lead.from, "n" to w.carryJobs.size,
+                    "serial" to lead.part?.serialNo,
+                )
                 pushFeed(w.cfg.id, "从 ${lead.from} 取了 ${w.carryJobs.size} 件 ${lead.type}，送往 ${lead.to}")
             } else {
                 if (simSec < lead.dwellUntil) continue
-                for (j in w.carryJobs.toList()) {
-                    stations.firstOrNull { st -> st.id == j.to }?.addIn(j.type)
-                    emitEvent("carry_done", "worker" to w.cfg.id, "type" to j.type, "to" to j.to)
-                    pushFeed(w.cfg.id, "把 ${j.type} 送到 ${j.to}")
-                    jobs.remove(j)
-                }
-                w.carryJobs.clear()
-                w.bubble = null
+                val dest = stations.firstOrNull { st -> st.id == lead.to } ?: continue
+                // WP-3：只在作业时段开扫；午休/下班时货先压在手里，避免反复建/撤任务空转
+                if (!onDutyNow()) continue
+                // WP-3 规则 2：到下游切 exec="scanning_in"，逐件 scan/in 再放进 inBuf
+                startInScan(w, dest, lead)
             }
         }
         for (j in jobs) {
@@ -1267,11 +2579,27 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             s.producedBy += 1
             return
         }
-        if (s.outTotal + s.reservedOut.values.sum() >= c.outCap) {
+        if (s.outTotal >= c.outCap) {   // 只看物理占位：reservedOut 的件已在 outBuf 里，重复计入会假堵
             s.holdOutput = true
             return
         }
-        for (p in c.produces) if (s.outTotal < c.outCap) s.addOut(p)
+        // 规则 7：分心/新手容易出次品（defect_prob 是「每件」事件概率，不乘 dt）
+        val op = s.operator?.let { id -> workers.firstOrNull { it.cfg.id == id } }
+        val defectP = op?.cfg?.defectProb ?: 0.015
+        for (p in c.produces) if (s.outTotal < c.outCap) {
+            s.addOut(p)
+            val part = PhysicalPart(null, p, s.id)
+            if (rnd.nextDouble() < defectP) {
+                part.defect = true
+                part.defectCause = if (rnd.nextDouble() < 0.4) "supplier" else "skill"
+                defectMadeCount += 1
+                emitEvent(
+                    "defect_made", "station" to s.id, "worker" to op?.cfg?.id, "item" to p,
+                    "cause" to part.defectCause,
+                )
+            }
+            s.unscannedOut.add(part)   // 规则 1：先堆着，攒批再打标
+        }
     }
 
     private fun emitStationEvents() {
@@ -1311,6 +2639,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     fun snapshotJson(slim: Boolean = false): String {
         val sb = StringBuilder(6144)
         sb.append("{\"tick\":").append(tick)
+        sb.append(",\"sim_unix\":").append(simUnix)
+        sb.append(",\"sim_date\":\"").append(J.esc(simDateStr())).append('"')
         sb.append(",\"sim_time\":\"").append(clockStr(tod())).append('"')
         sb.append(",\"speed\":").append(speed)
         sb.append(",\"paused\":").append(paused)
@@ -1360,14 +2690,20 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             sb.append(",\"name\":\"").append(J.esc(c.name)).append('"')
             if (!slim) sb.append(",\"kind\":\"").append(c.kind).append('"')
             sb.append(",\"auto\":").append(c.auto)
-            sb.append(",\"state\":\"").append(s.state).append('"')
+            // WP-2：拿不到 SN 的窗口里对外显示 WAITING_LABEL（只改展示，内部状态机不变）
+            sb.append(",\"state\":\"").append(if (stationWaitingLabel(s)) "WAITING_LABEL" else s.state).append('"')
             sb.append(",\"in\":").append(s.inTotal)
             sb.append(",\"out\":").append(s.outTotal)
+            // WP-4：未扫码堆积区件数 + 已打标待运件数（前端角标用）
+            sb.append(",\"unscanned_out\":").append(s.unscannedOut.size)
+            sb.append(",\"out_parts\":").append(s.outParts.size)
             val inCapTotal = c.inCap * c.requires.size.coerceAtLeast(1)
             sb.append(",\"in_cap\":").append(inCapTotal)
             sb.append(",\"in_cap_per_part\":").append(c.inCap)
             sb.append(",\"out_cap\":").append(c.outCap)
             sb.append(",\"progress\":").append(J.num(s.progress.coerceIn(0.0, 1.0)))
+            // WP-6：当日开工点检是否已完成（只增字段）
+            sb.append(",\"inspected_today\":").append(s.inspectedToday)
             sb.append(",\"operator\":").append(if (s.operator == null) "null" else "\"${s.operator}\"")
             if (!slim) {
                 sb.append(",\"cycle_ticks\":").append(c.cycleTicks)
@@ -1375,6 +2711,19 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             sb.append(",\"rect\":[").append(c.rect.x).append(',').append(c.rect.y).append(',')
                 .append(c.rect.w).append(',').append(c.rect.h).append(']')
             sb.append(",\"work_pos\":[").append(c.workPos.first).append(',').append(c.workPos.second).append(']')
+            sb.append('}')
+        }
+        sb.append(']')
+
+        // WP-6：厂区灭火器点位与当日点检状态
+        sb.append(",\"extinguishers\":[")
+        extinguishers.forEachIndexed { i, e ->
+            if (i > 0) sb.append(',')
+            sb.append("{\"id\":\"").append(J.esc(e.cfg.id)).append('"')
+            sb.append(",\"name\":\"").append(J.esc(e.cfg.name)).append('"')
+            sb.append(",\"pos\":[").append(e.cfg.pos.first).append(',').append(e.cfg.pos.second).append(']')
+            sb.append(",\"owner_id\":\"").append(J.esc(e.cfg.ownerId)).append('"')
+            sb.append(",\"inspected_today\":").append(e.inspectedToday)
             sb.append('}')
         }
         sb.append(']')
@@ -1401,6 +2750,19 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         sb.append(",\"caught\":").append(caught)
         sb.append(",\"conflicts\":").append(conflicts)
         sb.append(",\"wip\":").append(wipTotal())
+        // WP-3 混乱统计（前端/验收用，字段只增不改）
+        sb.append(",\"scan_out\":").append(scanOutCount)
+        sb.append(",\"scan_in\":").append(scanInCount)
+        sb.append(",\"phantom\":").append(phantomCount)
+        sb.append(",\"borrow_card\":").append(borrowCount)
+        sb.append(",\"skip_scan\":").append(skipScanCount)
+        sb.append(",\"dropped\":").append(droppedParts.size)
+        sb.append(",\"discard\":").append(discardBins.values.sumOf { it.size })
+        sb.append(",\"qa_queue\":").append(qaQueue.size)
+        sb.append(",\"defect_made\":").append(defectMadeCount)
+        sb.append(",\"defect_found\":").append(defectFoundCount)
+        sb.append(",\"repaired\":").append(repairCount)
+        sb.append(",\"spot_check\":").append(spotCheckCount)
         sb.append('}')
 
         if (slim) { sb.append("}"); return sb.toString() }
@@ -1423,6 +2785,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         if (simSec - lastKeyframeSec >= 10) {
             lastKeyframeSec = simSec
             onLine?.invoke("{\"t\":\"" + clockStr(tod()) + "\",\"tick\":" + tick +
+                ",\"sim_unix\":" + simUnix + ",\"sim_date\":\"" + J.esc(simDateStr()) + "\"" +
                 ",\"kind\":\"keyframe\",\"snapshot\":" + snapshotJson(slim = true) + "}")
         }
     }
@@ -1433,8 +2796,23 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         speed = v.coerceIn(1, 100)
     }
 
-    fun seek(hhmm: String) {
-        simSec = parseClock(hhmm).toDouble()
+    /**
+     * 跳转时钟：`HH:MM` = 当前 dayIndex 的该时刻；`D:HH:MM` = 第 D 天（0 起）的该时刻。
+     */
+    fun seek(spec: String) {
+        val parts = spec.trim().split(':')
+        val target = if (parts.size >= 3) {
+            val d = parts[0].toLongOrNull() ?: 0L
+            d * Unix.DAY_SECONDS + parseClock(parts.drop(1).joinToString(":"))
+        } else {
+            dayIndex * Unix.DAY_SECONDS + parseClock(spec)
+        }
+        simUnix = target.coerceAtLeast(0L)
+        simUnixFrac = 0.0
+        if (dayIndex != lastDayIndex) {
+            lastDayIndex = dayIndex
+            resetDailyState()
+        }
         lastKeyframeSec = -1.0
     }
 }
