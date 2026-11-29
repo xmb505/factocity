@@ -419,7 +419,7 @@ export default function OperatorConsole({
         <div className="form-row">
           <input
             className="input"
-            placeholder="待结案序列号（须在返修/报废站 ST10）"
+            placeholder="待结案序列号（须在是非曲直厅 ST10）"
             value={qaSerial}
             onChange={(e) => setQaSerial(e.target.value)}
             disabled={!writable || qaPending}

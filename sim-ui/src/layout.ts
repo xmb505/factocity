@@ -56,7 +56,7 @@ export const PATROLS: PatrolDef[] = [
 ]
 
 export const STATION_RECTS: Record<string, StationDef> = {
-  ST01: { id: "ST01", name: '来料仓', rect: [2, 3, 6, 4] },
+  ST01: { id: "ST01", name: '香霖堂批发市场', rect: [2, 3, 6, 4] },
   ST02: { id: "ST02", name: '外壳注塑', rect: [10, 3, 4, 4] },
   ST03: { id: "ST03", name: '去毛刺/试装', rect: [16, 3, 3, 4] },
   ST04: { id: "ST04", name: '主板入壳+天线', rect: [22, 3, 6, 4] },
@@ -65,7 +65,7 @@ export const STATION_RECTS: Record<string, StationDef> = {
   ST07: { id: "ST07", name: '装电源/配件', rect: [25, 10, 4, 4] },
   ST08: { id: "ST08", name: '包装装箱', rect: [19, 10, 4, 4] },
   ST09: { id: "ST09", name: '成品仓/OQC', rect: [12, 10, 4, 4] },
-  ST10: { id: "ST10", name: '返修/报废', rect: [6, 10, 4, 4] },
+  ST10: { id: "ST10", name: '是非曲直厅', rect: [6, 10, 4, 4] },
 }
 
 /** 各站可点检的品类 = requires ∪ produces（与后端 config/factory.json、engine.Station.types 同口径） */

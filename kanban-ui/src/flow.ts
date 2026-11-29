@@ -25,7 +25,7 @@ export interface StationMeta {
 
 /** 首帧未到 / 后端离线时的降级拓扑，名称与品类取自工厂 BOM。 */
 export const STATION_META: StationMeta[] = [
-  { id: 'ST01', name: '来料仓', kind: 'warehouse', types: ['pcb', 'shell_raw', 'adapter', 'box'] },
+  { id: 'ST01', name: '香霖堂批发市场', kind: 'warehouse', types: ['pcb', 'shell_raw', 'adapter', 'box'] },
   { id: 'ST02', name: '外壳注塑', kind: 'process', types: ['shell_raw', 'shell'] },
   { id: 'ST03', name: '去毛刺/试装', kind: 'process', types: ['shell', 'shell_ok'] },
   { id: 'ST04', name: '主板入壳+天线', kind: 'process', types: ['shell_ok', 'pcb', 'router_bare'] },
@@ -34,7 +34,7 @@ export const STATION_META: StationMeta[] = [
   { id: 'ST07', name: '装电源/配件', kind: 'process', types: ['router_tested', 'adapter', 'router_kit'] },
   { id: 'ST08', name: '包装装箱', kind: 'process', types: ['router_kit', 'box', 'router_packed'] },
   { id: 'ST09', name: '成品仓/OQC', kind: 'finished', types: ['router_packed'] },
-  { id: 'ST10', name: '返修/报废', kind: 'scrap', types: [] },
+  { id: 'ST10', name: '是非曲直厅', kind: 'scrap', types: [] },
 ]
 
 /** 上一班遗留的署名占位（后端 taint 池里的特殊 id，不是真人）。 */
