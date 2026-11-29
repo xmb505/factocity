@@ -105,7 +105,8 @@ class ConfirmLostIn(BaseModel):
 class SpotCheckIn(BaseModel):
     station_id: str = Field(..., min_length=1)
     item_type: str = Field(..., min_length=1)
-    delta: int = -1
+    # 契约 v1.7 §10.1：非零整数，-1 消死库存 / +1 平负账；0 或缺失 → 400
+    delta: int = Field(...)
     accountable_worker_id: Optional[str] = None
     report: str = ""
     operator_id: Optional[str] = None

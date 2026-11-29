@@ -5,10 +5,22 @@ from __future__ import annotations
 import json
 import re
 
+from db import Database
+from engine import Engine, FactoryConfig
+
 API = "/api/v1"
 SERIAL_RE = re.compile(r"^[A-Z][A-Z0-9_]*_[0-9A-F]{8}$")
 ALERT_KEYS = {"level", "code", "serial_no", "station_id", "msg",
               "item_type", "worker_id"}
+# 契约 v1.7 §2.1：告警只**追加**这两个可选键（仅 DISHONESTY 有值，其余为 None），
+# 既有的 7/9 键结构不变——这里断言「必含键 + 额外键只允许这两个」。
+ALERT_V17_OPTIONAL = {"deficit_qty", "first_negative_sim_unix"}
+
+
+def assert_alert_keys(alert, required=ALERT_KEYS):
+    """告警键结构：required 必含，额外键只允许 v1.7 的两个可选键。"""
+    assert required <= set(alert)
+    assert set(alert) - set(required) <= ALERT_V17_OPTIONAL
 WORKER_META_KEYS = {"id", "name", "job", "role", "avatar"}
 
 
@@ -202,7 +214,10 @@ def test_negative_inventory_triggers_dishonesty(client):
     dishonesty = [a for a in r["alerts"] if a["code"] == "DISHONESTY"]
     assert len(dishonesty) == 1
     alert = dishonesty[0]
-    assert set(alert) == ALERT_KEYS
+    assert_alert_keys(alert)
+    # v1.7：首次转负，亏空 1 件
+    assert alert["deficit_qty"] == 1
+    assert alert["first_negative_sim_unix"] == 0
     assert alert["level"] == "error"
     # 告警正文中文化：中文站名 + 中文物料名 + 员工姓名（工件号保留在结构化字段）
     for token in ("外壳注塑", "外壳毛坯", "-1", "芙兰朵露"):
@@ -371,14 +386,21 @@ def test_spot_check_detects_phantom_and_deducts(client):
     assert stats["deductions"][0]["amount_yuan"] == 50.0
     assert stats["deductions"][0]["worker_id"] == "W01"
 
-    # 参数校验：delta 固定 -1，report 非空
+    # 参数校验（v1.7）：delta 放开为非零整数，0/缺失 → 400；report 非空
     bad_delta = client.post(
         f"{API}/supervisor/spot_check",
-        json={"station_id": "ST02", "item_type": "shell", "delta": -2,
+        json={"station_id": "ST02", "item_type": "shell", "delta": 0,
               "report": "x", "sim_sec": 3},
     )
     assert bad_delta.status_code == 400
     assert error_of(bad_delta)["field"] == "delta"
+    missing_delta = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST02", "item_type": "shell",
+              "report": "x", "sim_sec": 3},
+    )
+    assert missing_delta.status_code == 400
+    assert error_of(missing_delta)["field"] == "delta"
     empty_report = client.post(
         f"{API}/supervisor/spot_check",
         json={"station_id": "ST02", "item_type": "shell", "delta": -1,
@@ -690,7 +712,7 @@ def test_state_frame_and_item_trace(client):
                 "out_cap", "in_buf", "out_buf", "lost", "taint"):
         assert key in st02
     for alert in st["alerts"]:
-        assert set(alert) == ALERT_KEYS
+        assert_alert_keys(alert)
     for key in ("issued_total", "scanned_in_total", "lost_active", "repaired_total",
                 "scrapped_total", "phantom_detected_total", "hse_alert_total",
                 "piecework", "deductions"):
@@ -838,6 +860,47 @@ def test_seed_wip_taint_pool_is_prev_shift(client_with_seed):
     assert st["in_buf"].get("shell_raw") == 5
 
 
+def test_seed_wip_is_idempotent_across_engine_restart(tmp_path):
+    """同一 SQLite 文件实例化两次 Engine：WIP 只能预置一次，12 不能变 24。"""
+    cfg = FactoryConfig.load()
+    db_path = tmp_path / "restart.db"
+
+    db1 = Database(db_path)
+    Engine(db1, cfg, seed_wip=True)
+    assert db1.ledger_in("ST04", "pcb") == 12
+    db1.close()
+
+    db2 = Database(db_path)
+    Engine(db2, cfg, seed_wip=True)
+    assert db2.ledger_in("ST04", "pcb") == 12
+    db2.close()
+
+
+def test_seed_wip_applies_on_empty_db(tmp_path):
+    """全新空库仍按 hot_start.wip 预置一次（并打上幂等标记）。"""
+    cfg = FactoryConfig.load()
+    db = Database(tmp_path / "empty.db")
+    Engine(db, cfg, seed_wip=True)
+    assert db.ledger_in("ST04", "pcb") == 12
+    assert db.meta_get("wip_seeded") == "1"
+    db.close()
+
+
+def test_seed_wip_skips_legacy_db_already_provisioned(tmp_path):
+    """老库（旧版本预置过、无 meta 标记）升级后重启不能再叠加。"""
+    cfg = FactoryConfig.load()
+    path = tmp_path / "legacy.db"
+    legacy = Database(path)
+    legacy.ledger_add("ST04", "pcb", din=12)  # 旧版本只留下账本，没有 wip_seeded
+    legacy.close()
+
+    db = Database(path)
+    Engine(db, cfg, seed_wip=True)
+    assert db.ledger_in("ST04", "pcb") == 12
+    assert db.meta_get("wip_seeded") == "1"
+    db.close()
+
+
 # ------------------------------------------------- WP-6：sim_unix 单调时钟
 def test_clock_accepts_sim_unix_across_midnight(client):
     r1 = client.post(
@@ -977,11 +1040,14 @@ def test_confirmed_lost_scan_in_refunds_and_nets_zero(client):
     assert res["previous_state"] == "confirmed_lost"
     assert res["refund"] == {"worker_id": "W01", "amount": -100.0}
 
-    # 醒目提示原文
-    msgs = [a["msg"] for a in res["alerts"] if a["code"] == "LOST"]
-    assert msgs == [
-        f"虚惊一场：{serial} 已在外壳注塑扫入，撤销对星熊勇仪的丢件扣款并补发工资"
-    ]
+    # 冲正是历史喜报（REFUND/info），绝不能再发一条未处理的 LOST
+    refund_alerts = [a for a in res["alerts"] if a["code"] == "REFUND"]
+    assert len(refund_alerts) == 1
+    assert refund_alerts[0]["level"] == "info"
+    assert f"虚惊一场：{serial} 已在外壳注塑扫入，撤销对星熊勇仪的丢件扣款并补发工资" == (
+        refund_alerts[0]["msg"]
+    )
+    assert [a for a in res["alerts"] if a["code"] == "LOST"] == []
 
     # 净额归零
     ledger = state(client)["stats"]["deductions"]
@@ -1009,6 +1075,53 @@ def test_confirmed_lost_scan_in_refunds_and_nets_zero(client):
     assert events["deduction_refund"]["sim_unix"] == 500
 
 
+def test_confirmed_lost_refund_emits_refund_not_lost(client, db):
+    """冲正只能发 REFUND/info 喜报（落库即 ack），不能发新的未处理 LOST。"""
+    serial = make_lost_item(client)
+    confirm_lost(client, serial, 400)
+
+    active_lost_before = [
+        a for a in state(client)["alerts"]
+        if a["code"] == "LOST" and a["serial_no"] == serial
+    ]
+    assert len(active_lost_before) >= 1  # 超时 + 确认丢失留下的活跃 LOST
+
+    res = scan_in(client, "ST02", "W17", serial, 500)
+    assert [a["code"] for a in res["alerts"]] == ["REFUND"]
+    alert = res["alerts"][0]
+    assert alert["level"] == "info"
+    assert "虚惊一场" in alert["msg"] and "补发工资" in alert["msg"]
+
+    # 旧 LOST 已 ack，冲正本身也不进活跃告警：该 serial 无任何未处理告警
+    active_after = state(client)["alerts"]
+    assert [a for a in active_after if a["serial_no"] == serial] == []
+    assert [a for a in active_after if a["code"] == "REFUND"] == []
+    row = db.query_one(
+        "SELECT level, code, acked FROM alerts WHERE serial_no=? AND code='REFUND'",
+        (serial,),
+    )
+    assert row == {"level": "info", "code": "REFUND", "acked": 1}
+
+    # public_alert 的 9 键结构对 REFUND 一样成立（历史喜报在物件详情里可查）
+    refund_rows = [a for a in detail(client, serial)["alerts"] if a["code"] == "REFUND"]
+    assert len(refund_rows) == 1
+    assert_alert_keys(
+        refund_rows[0],
+        {
+            "level", "code", "serial_no", "station_id", "msg",
+            "sim_unix", "sim_date", "item_type", "worker_id",
+        },
+    )
+    assert refund_rows[0]["deficit_qty"] is None
+    assert refund_rows[0]["first_negative_sim_unix"] is None
+    assert refund_rows[0]["level"] == "info"
+    assert refund_rows[0]["serial_no"] == serial
+
+    # 净扣款仍然归零
+    ledger = state(client)["stats"]["deductions"]
+    assert sum(d["amount_yuan"] for d in ledger) == 0
+
+
 def test_confirmed_lost_scan_in_does_not_double_deduct_out_buf(client):
     serial = make_lost_item(client)
     confirm_lost(client, serial, 400)
@@ -1032,3 +1145,112 @@ def test_lost_scan_in_acks_alert_without_deduction(client):
     assert state(client)["stats"]["deductions"] == []
     assert [a for a in state(client)["alerts"]
             if a["code"] == "LOST" and a["serial_no"] == serial] == []
+
+
+# ------------------------------------------------- 契约 v1.7 新增：负库存去重
+def test_dishonesty_dedupes_first_dip_and_deepening_only(client, db):
+    """§7.3：只在首次转负/缺口加深各报 1 条；震荡静默；回正重置 + 自动 ack。
+
+    1 次空气件扣到 -1 → 1 条；50 轮 -1→0→-1 震荡 → 仍 1 条；再扣到 -2 → 2 条；
+    回正后再扣到 -1 → 允许第 3 条（新一轮）。
+    """
+    # 1) 首次转负：shell_raw 0 → -1，发 1 条，deficit_qty=1
+    first = scan_out(client, "ST02", "W12", "shell", sim_sec=0)
+    assert first["in_buf"]["shell_raw"] == -1
+    first_alerts = [a for a in first["alerts"] if a["code"] == "DISHONESTY"]
+    assert len(first_alerts) == 1
+    assert first_alerts[0]["deficit_qty"] == 1
+    assert first_alerts[0]["first_negative_sim_unix"] == 0
+    assert db.alert_count("DISHONESTY") == 1
+
+    # 2) 50 轮「扫入 +1 再扫出 -1」在 -1 → 0 → -1 震荡：一次都不许再报
+    for i in range(50):
+        feed(client, sim_sec=100 + i * 2)
+        osc = scan_out(client, "ST02", "W12", "shell", 101 + i * 2)
+        assert osc["in_buf"]["shell_raw"] == -1
+        assert [a for a in osc["alerts"] if a["code"] == "DISHONESTY"] == []
+    assert db.alert_count("DISHONESTY") == 1
+    assert len([a for a in state(client)["alerts"]
+                if a["code"] == "DISHONESTY"]) == 1
+
+    # 3) 缺口加深 -1 → -2：第 2 条，deficit_qty 递增
+    deeper = scan_out(client, "ST02", "W12", "shell", 300)
+    assert deeper["in_buf"]["shell_raw"] == -2
+    deeper_alerts = [a for a in deeper["alerts"] if a["code"] == "DISHONESTY"]
+    assert len(deeper_alerts) == 1
+    assert deeper_alerts[0]["deficit_qty"] == 2
+    assert db.alert_count("DISHONESTY") == 2
+
+    # 4) 回正（出库后 after>=0）：重置去重状态 + 自动 ack 该站该品类全部活跃 DISHONESTY
+    for i in range(3):
+        feed(client, sim_sec=310 + i * 2)
+    back = scan_out(client, "ST02", "W12", "shell", 320)   # before=1 → after=0
+    assert back["in_buf"]["shell_raw"] == 0
+    assert [a for a in back["alerts"] if a["code"] == "DISHONESTY"] == []
+    assert db.negative_state_get("ST02", "shell_raw") == {
+        "min_in_seen": 0, "first_negative_sim_unix": None,
+    }
+    assert [a for a in state(client)["alerts"] if a["code"] == "DISHONESTY"] == []
+
+    # 5) 新一轮再转负 → 允许第 3 条，deficit_qty 重新从 1 开始
+    again = scan_out(client, "ST02", "W12", "shell", 321)
+    assert again["in_buf"]["shell_raw"] == -1
+    again_alerts = [a for a in again["alerts"] if a["code"] == "DISHONESTY"]
+    assert len(again_alerts) == 1
+    assert again_alerts[0]["deficit_qty"] == 1
+    assert db.alert_count("DISHONESTY") == 3
+
+
+def test_spot_check_positive_delta_settles_negative_and_acks(client, db):
+    """§10：delta=+1 平负账 → 回正、自动 ack DISHONESTY、坐实 1 条 PHANTOM、扣款 1 条。
+
+    负账来源：ST01 出一件 shell_raw（真件）后被 QA 复活误扣原站，账面 -1 并留下
+    活跃 DISHONESTY；班长点检 +1 平账时把它一次结清并坐实空气码。
+    """
+    made = scan_out(client, "ST01", "W01", "shell_raw", 0)
+    revive = client.post(
+        f"{API}/supervisor/revive",
+        json={"serial_no": made["serial_no"], "mode": "qa",
+              "from_station": "ST01", "operator_id": "W01", "sim_sec": 1},
+    )
+    assert revive.status_code == 200, revive.text
+    assert revive.json()["in_buf"]["ST01"]["shell_raw"] == -1
+    qa_alerts = [a for a in revive.json()["alerts"] if a["code"] == "DISHONESTY"]
+    assert len(qa_alerts) == 1
+    # §2.1：QA 复活扣减造成的负库存也必须带这两个字段（正整数 + 本轮首次转负时刻）
+    assert qa_alerts[0]["deficit_qty"] == 1
+    assert qa_alerts[0]["first_negative_sim_unix"] == 1
+    active = [a for a in state(client)["alerts"] if a["code"] == "DISHONESTY"]
+    assert len(active) == 1
+    assert active[0]["station_id"] == "ST01" and active[0]["item_type"] == "shell_raw"
+    deductions_before = state(client)["stats"]["deductions"]
+
+    body = client.post(
+        f"{API}/supervisor/spot_check",
+        json={"station_id": "ST01", "item_type": "shell_raw", "delta": 1,
+              "report": "ST01 壳毛坯账面 -1，查为空气码，班长平账", "sim_sec": 3},
+    )
+    assert body.status_code == 200, body.text
+    res = body.json()
+    assert res["delta"] == 1
+    assert res["in_buf"] == {"shell_raw": 0}            # 平负账后回到 0
+    assert res["phantom_detected"] is True
+    phantom_alerts = [a for a in res["alerts"] if a["code"] == "PHANTOM"]
+    assert len(phantom_alerts) == 1
+    assert phantom_alerts[0]["serial_no"] == made["serial_no"]   # 最老的未解释件
+
+    # 该 DISHONESTY 已被自动 ack（state 只列活跃，直接查库确认）
+    row = db.query_one(
+        "SELECT acked FROM alerts WHERE code='DISHONESTY' AND station_id='ST01' "
+        "AND item_type='shell_raw'"
+    )
+    assert row == {"acked": 1}
+    # 扣款流水 +1（reason=spot_check）
+    deductions = state(client)["stats"]["deductions"]
+    assert len(deductions) == len(deductions_before) + 1
+    assert deductions[0]["reason"] == "spot_check"
+    assert deductions[0]["worker_id"] == "W01"
+    # 去重状态重置（下一轮从 0 重新开始）
+    assert db.negative_state_get("ST01", "shell_raw") == {
+        "min_in_seen": 0, "first_negative_sim_unix": None,
+    }

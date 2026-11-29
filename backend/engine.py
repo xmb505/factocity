@@ -49,6 +49,8 @@ ALERT_LEVELS = {
     "HSE": "warn",
     "DEFECT": "warn",
     "WRONG_MATERIAL": "error",
+    # 冲正喜报：只作历史记录，落库即 acked，不计入活跃未处理
+    "REFUND": "info",
 }
 
 # 内置默认工站表：config 缺失时降级使用
@@ -323,6 +325,9 @@ class Engine:
         level: Optional[str] = None,
         item_type: Optional[str] = None,
         worker_id: Optional[str] = None,
+        acked: bool = False,
+        deficit_qty: Optional[int] = None,
+        first_negative_sim_unix: Optional[int] = None,
     ) -> Dict[str, Any]:
         self.version += 1
         return self.db.add_alert(
@@ -334,7 +339,94 @@ class Engine:
             station_id,
             item_type=item_type,
             worker_id=worker_id,
+            acked=acked,
+            deficit_qty=deficit_qty,
+            first_negative_sim_unix=first_negative_sim_unix,
         )
+
+    # ------------------------------------------------- 负库存去重（契约 v1.7 §7.3）
+    def _reset_negative_state(self, station_id: str, item_type: str, sim: int) -> int:
+        """回正分支：重置本轮去重状态，并自动 ack 该站该品类所有活跃 DISHONESTY。"""
+        self.db.negative_state_reset(station_id, item_type, sim)
+        acked = self.db.ack_dishonesty(station_id, item_type)
+        if acked:
+            self.db.add_audit(
+                "dishonesty_acked",
+                {"station_id": station_id, "item_type": item_type,
+                 "acked": acked, "reason": "in_buf_recovered"},
+                sim,
+            )
+        return acked
+
+    def _negative_stock_alert(
+        self,
+        station_id: str,
+        item_type: str,
+        before: int,
+        after: int,
+        sim: int,
+        serial_no: Optional[str],
+        worker_id: Optional[str],
+        msg: str,
+    ) -> Optional[dict]:
+        """按 v1.7 去重规则决定「扣成负数」时是否发 DISHONESTY。
+
+        - 首次转负（before>=0 and after<0）：发 1 条，记 min_in_seen / first_negative。
+        - 缺口加深（after < min_in_seen）：发 1 条，更新 min_in_seen。
+        - 震荡（min_in_seen <= after < 0）：静默，不发。
+        状态落库（negative_stock_state），重启后仍生效。
+        """
+        state = self.db.negative_state_get(station_id, item_type)
+        min_seen = int(state["min_in_seen"])
+        first_neg = state["first_negative_sim_unix"]
+        # 「首次转负」只在本轮状态还没被写过时成立；状态里已有更深/相等的负值时，
+        # 即便这次扣减前账面 >= 0（振荡回到 0）也不算新一轮，不许重新报。
+        pristine = min_seen == 0 and first_neg is None
+        first_dip = pristine and before >= 0 and after < 0
+        deepening = after < min_seen
+        if not (first_dip or deepening):
+            return None  # 震荡区间：静默
+        deficit_qty = -after          # 本轮最深负值就是本次扣后的值
+        if first_neg is None:
+            first_neg = sim
+        self.db.negative_state_set(station_id, item_type, after, first_neg, sim)
+        alert = self._alert(
+            "DISHONESTY",
+            msg,
+            sim,
+            serial_no,
+            station_id,
+            item_type=item_type,
+            worker_id=worker_id,
+            deficit_qty=deficit_qty,
+            first_negative_sim_unix=first_neg,
+        )
+        self.db.add_audit(
+            "negative_stock",
+            {"station_id": station_id, "item_type": item_type, "after": after,
+             "before": before, "min_in_seen": -deficit_qty,
+             "first_negative_sim_unix": first_neg,
+             "worker_id": worker_id, "serial_no": serial_no,
+             "notified": "first_dip" if first_dip else "deepening"},
+            sim,
+        )
+        return alert
+
+    def _note_negative(
+        self, station_id: str, item_type: str, after: int, sim: int
+    ) -> tuple[int, int]:
+        """把本轮最深负值/首次转负落库，返回 (deficit_qty, first_negative_sim_unix)。
+
+        §2.1 要求 DISHONESTY 的 ``deficit_qty`` 恒为正整数、``first_negative`` 有值，
+        所以「QA 复活扣减」这条不走 §7.3 扫描去重的 DISHONESTY 也用它补齐字段。
+        """
+        state = self.db.negative_state_get(station_id, item_type)
+        min_seen = min(int(state["min_in_seen"]), after)
+        first_neg = state["first_negative_sim_unix"]
+        if first_neg is None:
+            first_neg = sim
+        self.db.negative_state_set(station_id, item_type, min_seen, first_neg, sim)
+        return -min_seen, first_neg
 
     # ------------------------------------------------- 告警正文的人话（只影响 msg）
     def _station_label(self, station_id: Optional[str]) -> str:
@@ -357,7 +449,16 @@ class Engine:
         }
 
     def _seed_wip(self) -> None:
-        """把 hot_start.wip 折成各工站的期初输入缓存（纯计数，无实物行）。"""
+        """把 hot_start.wip 折成各工站的期初输入缓存（纯计数，无实物行）。
+
+        幂等：meta.wip_seeded 只允许写一次；老库没有该标记时，若已有账本/物件
+        则视为已在产（历史版本预置过），只补标记、不再叠加。
+        """
+        if not self.db.meta_claim("wip_seeded"):
+            return
+        if self.db.has_work_state():
+            log.info("检测到已有产线数据，跳过 hot_start.wip 预置（仅补 wip_seeded 标记）")
+            return
         total = 0
         with self.db.tx():
             for st in self.config.stations.values():
@@ -481,31 +582,29 @@ class Engine:
 
             consumed: List[dict] = []
             for req in st.requires:
+                before = self.db.ledger_in(station_id, req)
                 self.db.ledger_add(station_id, req, din=-1)
                 consumed.append({"item_type": req, "qty": 1})
                 after = self.db.ledger_in(station_id, req)
                 if after < 0:
-                    alerts.append(
-                        self._alert(
-                            "DISHONESTY",
-                            f"{self._station_label(st.id)} 输入缓存 "
-                            f"{self._item_label(req)} 扣至 {after}"
-                            f"（操作人 {self._person_label(worker_id)}），"
-                            f"疑似漏扫入库/顺手抓料",
-                            sim,
-                            serial,
-                            st.id,
-                            item_type=req,
-                            worker_id=worker_id,
-                        )
-                    )
-                    self.db.add_audit(
-                        "negative_stock",
-                        {"station_id": station_id, "item_type": req, "after": after,
-                         "worker_id": worker_id, "serial_no": serial},
+                    alert = self._negative_stock_alert(
+                        station_id,
+                        req,
+                        before,
+                        after,
                         sim,
+                        serial,
+                        worker_id,
+                        f"{self._station_label(st.id)} 输入缓存 "
+                        f"{self._item_label(req)} 扣至 {after}"
+                        f"（操作人 {self._person_label(worker_id)}），"
+                        f"疑似漏扫入库/顺手抓料",
                     )
+                    if alert is not None:
+                        alerts.append(alert)
                 else:
+                    # 回正：重置去重状态并自动 ack 本轮活跃 DISHONESTY
+                    self._reset_negative_state(station_id, req, sim)
                     consumed_item = self.db.oldest_in_item(station_id, req)
                     if consumed_item:
                         self.db.update_item(
@@ -690,12 +789,14 @@ class Engine:
                     refund = {"worker_id": refund_worker, "amount": -amount}
                     alerts.append(
                         self._alert(
-                            "LOST",
+                            "REFUND",
                             f"虚惊一场：{serial_no} 已在{arrival.name}扫入，"
                             f"撤销对{self._person_label(refund_worker)}的丢件扣款并补发工资",
                             sim,
                             serial_no,
                             station_id,
+                            level="info",
+                            acked=True,
                         )
                     )
 
@@ -813,6 +914,11 @@ class Engine:
                     )
                 )
             if after < 0:
+                # §2.1：DISHONESTY 必须带 deficit_qty / first_negative_sim_unix；
+                # QA 复活扣减只补字段，不做 §7.3 的扫描去重（保持原有的每次必报）。
+                deficit_qty, first_neg = self._note_negative(
+                    from_station, deduct_type, after, sim
+                )
                 alerts.append(
                     self._alert(
                         "DISHONESTY",
@@ -823,6 +929,8 @@ class Engine:
                         from_station,
                         item_type=deduct_type,
                         worker_id=operator_id,
+                        deficit_qty=deficit_qty,
+                        first_negative_sim_unix=first_neg,
                     )
                 )
             qa_id = self.config.qa_station_id
@@ -933,8 +1041,9 @@ class Engine:
         accountable_worker_id: Optional[str] = None,
         operator_id: Optional[str] = None,
     ) -> dict:
-        if delta != -1:
-            raise KanbanError(f"delta 固定为 -1，收到 {delta}", 400, field="delta")
+        # 契约 v1.7 §10.1：delta 放开为非零整数（-1 消死库存 / +1 平负账）
+        if isinstance(delta, bool) or not isinstance(delta, int) or delta == 0:
+            raise KanbanError(f"delta 必须是非零整数，收到 {delta!r}", 400, field="delta")
         if not (report or "").strip():
             raise KanbanError("report 不能为空", 400, field="report")
         st = self._station(station_id)
@@ -964,13 +1073,18 @@ class Engine:
                  "station_id": station_id, "serial_no": None, "sim_sec": sim},
                 sim,
             )
+            # 契约 v1.7 §10.3：本次让该站该品类回正（>=0）→ 重置去重状态 + 自动 ack
+            if after >= 0:
+                self._reset_negative_state(station_id, item_type, sim)
             alerts: List[dict] = []
             # C10：PHANTOM 的唯一来源。出库不再写任何空气件标记，只能靠账实矛盾
-            # 反推：点检 -1 后账面出现缺口（after < 0），说明该站该品类有一件产出
-            # 没有物料基础 → 按缺口坐实该站该品类「最老的、仍未揭发的活件」。
+            # 反推：点检造成/关闭账面缺口（before 或 after < 0）说明该站该品类有
+            # 产出没有物料基础 → 按缺口坐实该站该品类「最老的、仍未揭发的活件」。
+            # -1 制造缺口（after<0），+1 平负账（before<0 即被关闭的缺口），两种
+            # 方向都要坐实；无缺口（before/after 都 >= 0）不揭发。
             # 坐实前空气件与真件完全不可见；phantom_revealed=1 保证同一件只揭发一次。
             phantom = None
-            if after < 0:
+            if after < 0 or before < 0:
                 phantom = self.db.oldest_unrevealed_out_item(station_id, item_type)
             if phantom is not None:
                 self.db.update_item(
@@ -993,8 +1107,8 @@ class Engine:
                 self.db.add_audit(
                     "phantom_detected",
                     {"serial_no": phantom["serial_no"], "station_id": station_id,
-                     "item_type": item_type, "gap": -after,
-                     "accountable_worker_id": accountable},
+                     "item_type": item_type, "gap": max(-after, -before, 0),
+                     "delta": delta, "accountable_worker_id": accountable},
                     sim,
                 )
             self.version += 1

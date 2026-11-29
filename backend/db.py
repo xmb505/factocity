@@ -101,7 +101,10 @@ CREATE TABLE IF NOT EXISTS alerts (
     acked       INTEGER NOT NULL DEFAULT 0,
     -- 结构化归因（可为 NULL：无法可靠归因的告警不硬造）
     item_type   TEXT,
-    worker_id   TEXT
+    worker_id   TEXT,
+    -- v1.7：仅 DISHONESTY 携带（其余告警为 NULL）
+    deficit_qty INTEGER,
+    first_negative_sim_unix INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_alerts_sim ON alerts(sim_sec, id);
 
@@ -121,9 +124,26 @@ CREATE TABLE IF NOT EXISTS station_ledger (
     PRIMARY KEY (station_id, item_type)
 );
 
+-- v1.7 负库存去重状态（契约 §7.3）：按 (station_id, item_type) 记本轮最深负值
+-- 与首次转负时刻。必须落库：进程重启后震荡区间仍要静默，不能重新报一轮。
+CREATE TABLE IF NOT EXISTS negative_stock_state (
+    station_id   TEXT NOT NULL,
+    item_type    TEXT NOT NULL,
+    min_in_seen  INTEGER NOT NULL DEFAULT 0,
+    first_negative_sim_unix INTEGER,
+    updated_sim_sec INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (station_id, item_type)
+);
+
 CREATE TABLE IF NOT EXISTS serial_seq (
     prefix TEXT PRIMARY KEY,
     last   INTEGER NOT NULL DEFAULT 0
+);
+
+-- 一次性动作的幂等标记（如 wip_seeded）：进程重启后不重复执行
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -166,7 +186,11 @@ def sim_date_str(sim_unix: int, epoch_label: str = DEFAULT_EPOCH_LABEL) -> str:
 
 
 def public_alert(row: Dict[str, Any]) -> Dict[str, Any]:
-    """契约 §2 的 5 键 + v1.2 新增 sim_unix / sim_date + 结构化 item_type/worker_id。"""
+    """契约 §2 的 5 键 + sim_unix / sim_date + 结构化 item_type/worker_id。
+
+    v1.7 起再带两个可选键 ``deficit_qty`` / ``first_negative_sim_unix``：只有
+    ``DISHONESTY`` 有值，其他告警恒为 ``None``（9 键结构不破坏，只追加）。
+    """
     out = {
         "level": row.get("level"),
         "code": row.get("code"),
@@ -179,6 +203,10 @@ def public_alert(row: Dict[str, Any]) -> Dict[str, Any]:
         "worker_id": row.get("worker_id"),
     }
     out["sim_date"] = sim_date_str(out["sim_unix"])
+    deficit = row.get("deficit_qty")
+    first_neg = row.get("first_negative_sim_unix")
+    out["deficit_qty"] = int(deficit) if deficit is not None else None
+    out["first_negative_sim_unix"] = int(first_neg) if first_neg is not None else None
     return out
 
 
@@ -256,6 +284,9 @@ class Database:
         "alerts": [
             ("item_type", "TEXT"),
             ("worker_id", "TEXT"),
+            # v1.7：DISHONESTY 亏空绝对值 / 本轮首次转负时刻
+            ("deficit_qty", "INTEGER"),
+            ("first_negative_sim_unix", "INTEGER"),
         ],
     }
 
@@ -358,6 +389,27 @@ class Database:
         )
         return [row_to_item(r) for r in rows]
 
+    # ---------------------------------------------------------------- meta
+    def meta_get(self, key: str) -> Optional[str]:
+        row = self.query_one("SELECT value FROM meta WHERE key=?", (key,))
+        return str(row["value"]) if row else None
+
+    def meta_claim(self, key: str, value: str = "1") -> bool:
+        """原子占位：第一次写入返回 True，之后（含重启/多实例）返回 False。"""
+        with self.tx() as conn:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO meta (key, value) VALUES (?,?)", (key, value)
+            )
+            return cur.rowcount > 0
+
+    def has_work_state(self) -> bool:
+        """库里是否已有任何业务数据（老库判定用：有账本或物件即视为已在产）。"""
+        row = self.query_one(
+            "SELECT (SELECT COUNT(*) FROM items) + "
+            "(SELECT COUNT(*) FROM station_ledger) AS n"
+        )
+        return bool(row and int(row["n"]) > 0)
+
     # ----------------------------------------------------------- serial seqs
     def next_serial(self, prefix: str) -> str:
         """契约 §3：全局唯一、全局递增，不按品类分段。"""
@@ -406,6 +458,64 @@ class Database:
             for r in rows
         }
 
+    # --------------------------------------------------- 负库存去重状态 v1.7
+    def negative_state_get(
+        self, station_id: str, item_type: str
+    ) -> Dict[str, Any]:
+        """本轮去重状态；从未记录过则返回默认值（min 0 / first NULL）。"""
+        row = self.query_one(
+            "SELECT min_in_seen, first_negative_sim_unix FROM negative_stock_state "
+            "WHERE station_id=? AND item_type=?",
+            (station_id, item_type),
+        )
+        if not row:
+            return {"min_in_seen": 0, "first_negative_sim_unix": None}
+        first = row["first_negative_sim_unix"]
+        return {
+            "min_in_seen": int(row["min_in_seen"]),
+            "first_negative_sim_unix": int(first) if first is not None else None,
+        }
+
+    def negative_state_set(
+        self,
+        station_id: str,
+        item_type: str,
+        min_in_seen: int,
+        first_negative_sim_unix: Optional[int],
+        sim_sec: int = 0,
+    ) -> None:
+        first = None if first_negative_sim_unix is None else int(first_negative_sim_unix)
+        self.execute(
+            "INSERT INTO negative_stock_state "
+            "(station_id, item_type, min_in_seen, first_negative_sim_unix, updated_sim_sec) "
+            "VALUES (?,?,?,?,?) ON CONFLICT(station_id, item_type) DO UPDATE SET "
+            "min_in_seen=excluded.min_in_seen, "
+            "first_negative_sim_unix=excluded.first_negative_sim_unix, "
+            "updated_sim_sec=excluded.updated_sim_sec",
+            (station_id, item_type, int(min_in_seen), first, int(sim_sec)),
+        )
+
+    def negative_state_reset(self, station_id: str, item_type: str, sim_sec: int = 0) -> None:
+        self.negative_state_set(station_id, item_type, 0, None, sim_sec)
+
+    def ack_dishonesty(
+        self, station_id: str, item_type: str, code: str = "DISHONESTY"
+    ) -> int:
+        """回正时自动 ack：该站该品类所有活跃 DISHONESTY，返回处理条数。"""
+        rows = self.query(
+            "SELECT id FROM alerts WHERE code=? AND station_id=? AND item_type=? "
+            "AND acked=0",
+            (code, station_id, item_type),
+        )
+        if not rows:
+            return 0
+        self.execute(
+            "UPDATE alerts SET acked=1 WHERE code=? AND station_id=? AND item_type=? "
+            "AND acked=0",
+            (code, station_id, item_type),
+        )
+        return len(rows)
+
     # ----------------------------------------------------------- taint pools
     def pool_get(self, station_id: str, item_type: str) -> List[str]:
         row = self.query_one(
@@ -453,14 +563,21 @@ class Database:
         station_id: Optional[str] = None,
         item_type: Optional[str] = None,
         worker_id: Optional[str] = None,
+        acked: bool = False,
+        deficit_qty: Optional[int] = None,
+        first_negative_sim_unix: Optional[int] = None,
     ) -> Dict[str, Any]:
         msg = msg if len(msg) <= 120 else msg[:117] + "..."
         with self.tx() as conn:
             conn.execute(
                 "INSERT INTO alerts (level, code, serial_no, station_id, msg, sim_sec, "
-                "acked, item_type, worker_id) VALUES (?,?,?,?,?,?,0,?,?)",
+                "acked, item_type, worker_id, deficit_qty, first_negative_sim_unix) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (level, code, serial_no, station_id, msg, int(sim_sec),
-                 item_type, worker_id),
+                 int(bool(acked)), item_type, worker_id,
+                 None if deficit_qty is None else int(deficit_qty),
+                 None if first_negative_sim_unix is None
+                 else int(first_negative_sim_unix)),
             )
         return {
             "level": level,
@@ -470,6 +587,10 @@ class Database:
             "msg": msg,
             "item_type": item_type,
             "worker_id": worker_id,
+            # v1.7 可选键：非 DISHONESTY 为 None（9 键结构不破坏）
+            "deficit_qty": None if deficit_qty is None else int(deficit_qty),
+            "first_negative_sim_unix": None if first_negative_sim_unix is None
+            else int(first_negative_sim_unix),
         }
 
     def ack_alerts(self, serial_no: str, code: Optional[str] = None) -> int:
@@ -497,7 +618,8 @@ class Database:
 
     def active_alerts(self, limit: int = 200) -> List[Dict[str, Any]]:
         rows = self.query(
-            "SELECT level, code, serial_no, station_id, msg, sim_sec, item_type, worker_id "
+            "SELECT level, code, serial_no, station_id, msg, sim_sec, item_type, "
+            "worker_id, deficit_qty, first_negative_sim_unix "
             "FROM alerts WHERE acked=0 ORDER BY sim_sec DESC, id DESC LIMIT ?",
             (limit,),
         )
@@ -512,7 +634,8 @@ class Database:
 
     def alerts_for_item(self, serial_no: str, limit: int = 50) -> List[Dict[str, Any]]:
         rows = self.query(
-            "SELECT level, code, serial_no, station_id, msg, sim_sec, item_type, worker_id "
+            "SELECT level, code, serial_no, station_id, msg, sim_sec, item_type, "
+            "worker_id, deficit_qty, first_negative_sim_unix "
             "FROM alerts WHERE serial_no=? ORDER BY id DESC LIMIT ?",
             (serial_no, limit),
         )

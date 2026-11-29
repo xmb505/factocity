@@ -15,6 +15,8 @@ STATE_ALERT_KEYS = [
     "code", "item_type", "level", "msg", "serial_no",
     "sim_date", "sim_unix", "station_id", "worker_id",
 ]
+# 契约 v1.7 §2.1：9 键之外只允许追加这两个可选键（仅 DISHONESTY 有值）
+ALERT_V17_OPTIONAL_KEYS = {"deficit_qty", "first_negative_sim_unix"}
 
 
 # ------------------------------------------------------------------ helpers
@@ -74,10 +76,13 @@ def only(alerts, code):
 
 # -------------------------------------------------------------------- tests
 def test_state_alert_has_nine_keys(client):
+    """9 键结构不变；v1.7 只允许追加 deficit_qty / first_negative_sim_unix。"""
     scan_out(client, "ST02", "W12", "shell", 0)
     alerts = state_alerts(client)
     assert alerts
-    assert sorted(alerts[0].keys()) == STATE_ALERT_KEYS
+    keys = set(alerts[0])
+    assert set(STATE_ALERT_KEYS) <= keys
+    assert keys - set(STATE_ALERT_KEYS) <= ALERT_V17_OPTIONAL_KEYS
 
 
 def test_dishonesty_alert_carries_item_type_and_operator(client):
