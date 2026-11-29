@@ -87,6 +87,15 @@ class ReviveIn(BaseModel):
     sim_sec: Optional[int] = Field(None, ge=0)
 
 
+class ConfirmLostIn(BaseModel):
+    serial_no: str = Field(..., min_length=1)
+    # 可选：留空默认班长 W01（与看板「默认 W01 / 允许留空」口径一致）
+    operator_id: str = Field("W01", min_length=1)
+    report: Optional[str] = None
+    sim_unix: Optional[int] = Field(None, ge=0)
+    sim_sec: Optional[int] = Field(None, ge=0)
+
+
 class SpotCheckIn(BaseModel):
     station_id: str = Field(..., min_length=1)
     item_type: str = Field(..., min_length=1)
@@ -201,6 +210,7 @@ def create_app(
                 f"{API_PREFIX}/scan/out",
                 f"{API_PREFIX}/scan/in",
                 f"{API_PREFIX}/supervisor/revive",
+                f"{API_PREFIX}/supervisor/confirm_lost",
                 f"{API_PREFIX}/supervisor/spot_check",
                 f"{API_PREFIX}/qa/resolve",
                 f"{API_PREFIX}/kanban/state",
@@ -258,6 +268,15 @@ def create_app(
             body.operator_id,
             resolve_sim(body.sim_unix, body.sim_sec),
             from_station=body.from_station,
+        )
+
+    @app.post(f"{API_PREFIX}/supervisor/confirm_lost")
+    def confirm_lost(body: ConfirmLostIn):
+        return engine.confirm_lost(
+            body.serial_no,
+            body.operator_id,
+            resolve_sim(body.sim_unix, body.sim_sec),
+            report=body.report,
         )
 
     @app.post(f"{API_PREFIX}/supervisor/spot_check")

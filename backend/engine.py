@@ -75,7 +75,7 @@ DEFAULT_STATIONS = [
      "requires": [], "produces": []},
 ]
 
-DEFAULT_MONEY = {"spot_check_fine": 50.0, "qa_scrap_fine": 100.0}
+DEFAULT_MONEY = {"spot_check_fine": 50.0, "qa_scrap_fine": 100.0, "lost_fine": 100.0}
 DEFAULT_DEACTIVATE_OFF = {"ST01", "ST10"}
 
 # 物料中文名（只用于告警正文，不参与账本/接口字段）。
@@ -194,6 +194,7 @@ class FactoryConfig:
                 money.get("spot_check_fine", DEFAULT_MONEY["spot_check_fine"])
             ),
             "qa_scrap_fine": float(money.get("qa_scrap_fine", DEFAULT_MONEY["qa_scrap_fine"])),
+            "lost_fine": float(money.get("lost_fine", DEFAULT_MONEY["lost_fine"])),
         }
         # 告警正文用的物料人话：config 可覆盖，缺省用内置 BOM 中文名；未知 key 原样保留。
         self.item_labels: Dict[str, str] = dict(DEFAULT_ITEM_LABELS)
@@ -632,16 +633,24 @@ class Engine:
         item = self.db.get_item(serial_no)
         if item is None:
             raise KanbanError(f"未找到工件 {serial_no}", 404)
-        if not item["enable"] or item["state"] != "in_transit":
+        previous_state = item["state"]
+        # 丢件（含班长确认丢失）允许被下游扫中：奇迹找回，不再 409。
+        if not item["enable"] or previous_state not in (
+            "in_transit", "lost", "confirmed_lost"
+        ):
             raise KanbanError(
                 f"工件 {serial_no} 当前 state={item['state']} enable={item['enable']}，"
                 "不能扫入库",
                 409,
             )
         sim = self._advance(sim_sec)
+        alerts: List[dict] = []
+        refund: Optional[Dict[str, Any]] = None
         with self.db.tx():
             from_station = item["station_id"]
-            if from_station:
+            was_confirmed_lost = previous_state == "confirmed_lost"
+            # confirmed_lost 的 out_buf 已在 confirm_lost 扣过，找回时不重复扣
+            if from_station and not was_confirmed_lost:
                 self.db.ledger_add(from_station, item["item_type"], dout=-1)
             self.db.ledger_add(station_id, item["item_type"], din=1)
 
@@ -666,6 +675,50 @@ class Engine:
                  "item_type": item["item_type"]},
                 sim,
             )
+
+            # 丢件被扫中：消掉该件的 LOST 告警
+            if previous_state in ("lost", "confirmed_lost"):
+                self.db.ack_alerts(serial_no, code="LOST")
+
+            # 确认丢失后找回：全额退还 lost_confirmed 扣款（负数流水，净额归零）
+            if was_confirmed_lost:
+                original = next(
+                    (
+                        a for a in sorted(
+                            self.db.audits_for_item(serial_no), key=lambda x: x["id"]
+                        )
+                        if a["kind"] == "deduction"
+                        and (a["payload"] or {}).get("reason") == "lost_confirmed"
+                    ),
+                    None,
+                )
+                if original is not None:
+                    payload = original["payload"]
+                    amount = round(float(payload.get("amount", 0) or 0), 2)
+                    refund_worker = (
+                        payload.get("worker_id") or item["producer_worker_id"]
+                        or item["owner_id"]
+                    )
+                    self.db.add_audit(
+                        "deduction_refund",
+                        {"serial_no": serial_no, "worker_id": refund_worker,
+                         "amount": -amount, "reason": "deduction_refund",
+                         "station_id": station_id, "refund_of_audit_id": original["id"],
+                         "sim_sec": sim},
+                        sim,
+                    )
+                    refund = {"worker_id": refund_worker, "amount": -amount}
+                    alerts.append(
+                        self._alert(
+                            "LOST",
+                            f"虚惊一场：{serial_no} 已在{arrival.name}扫入，"
+                            f"撤销对{self._person_label(refund_worker)}的丢件扣款并补发工资",
+                            sim,
+                            serial_no,
+                            station_id,
+                        )
+                    )
+
             self.version += 1
             return {
                 "ok": True,
@@ -677,7 +730,9 @@ class Engine:
                 "archived_upstream": bool(archive),
                 "in_buf": {item["item_type"]: self.db.ledger_in(station_id, item["item_type"])},
                 "tainted_by": tainted_by,
-                "alerts": [],
+                "previous_state": previous_state,
+                "refund": refund,
+                "alerts": alerts,
             }
 
     # ------------------------------------------------------- supervisor ops
@@ -823,6 +878,69 @@ class Engine:
                     qa_id: {item["item_type"]: self.db.ledger_in(qa_id, item["item_type"])},
                 },
                 "alerts": alerts,
+            }
+
+    def confirm_lost(
+        self,
+        serial_no: str,
+        operator_id: str,
+        sim_sec: int,
+        report: Optional[str] = None,
+    ) -> dict:
+        """班长复核未找到 → 确认丢失：只扣件真正产出人（producer），enable 保持 1。
+
+        保留 enable=1 是刻意的：件可能只是放错区域，下游扫中时由 ``scan_in``
+        自动冲正并把工资补发回去（见 scan_in 的 deduction_refund 分支）。
+        """
+        item = self.db.get_item(serial_no)
+        if item is None:
+            raise KanbanError(f"未找到工件 {serial_no}", 404)
+        if item["state"] != "lost":
+            raise KanbanError(
+                f"工件 {serial_no} 当前 state={item['state']}，不是待确认的丢件",
+                409,
+                field="state",
+            )
+        sim = self._advance(sim_sec)
+        worker_id = item["producer_worker_id"] or item["owner_id"] or self.config.lead_id
+        amount = round(self.config.money["lost_fine"], 2)
+        with self.db.tx():
+            station_id = item["station_id"]
+            # 该件当初扫出库时 out_buf 记了 +1，确认丢失按件扣回
+            if station_id:
+                self.db.ledger_add(station_id, item["item_type"], dout=-1)
+            self.db.update_item(
+                serial_no,
+                state="confirmed_lost",
+                enable=1,
+                updated_sim_sec=sim,
+            )
+            self.db.add_audit(
+                "deduction",
+                {"worker_id": worker_id, "amount": amount, "reason": "lost_confirmed",
+                 "station_id": station_id, "serial_no": serial_no,
+                 "operator_id": operator_id, "report": report, "sim_sec": sim},
+                sim,
+            )
+            alert = self._alert(
+                "LOST",
+                f"{self._item_label(item['item_type'])} {serial_no} 班长复核未找到，"
+                f"确认丢失，扣 {self._person_label(worker_id)} 工资 {amount:g} 元",
+                sim,
+                serial_no,
+                station_id,
+                level="error",
+            )
+            self.version += 1
+            return {
+                "ok": True,
+                "serial_no": serial_no,
+                "state": "confirmed_lost",
+                "deducted_worker_id": worker_id,
+                "deducted_worker_name": self._person_label(worker_id),
+                "amount": amount,
+                "sim_unix": sim,
+                "alerts": [alert],
             }
 
     def spot_check(
@@ -1122,20 +1240,32 @@ class Engine:
         }
         history = []
         for audit in sorted(self.db.audits_for_item(serial_no), key=lambda x: x["id"]):
-            event = event_map.get(audit["kind"])
+            payload = audit["payload"] or {}
+            kind = audit["kind"]
+            if kind == "deduction":
+                # 追溯只收丢件确认扣款；点检/报废扣款与件无关（payload 里也没 serial_no）
+                if payload.get("reason") != "lost_confirmed":
+                    continue
+                event = "lost_confirmed"
+            elif kind == "deduction_refund":
+                event = "deduction_refund"
+            else:
+                event = event_map.get(kind)
             if not event:
                 continue
-            payload = audit["payload"]
-            history.append(
-                {
-                    "station_id": payload.get("station_id")
-                    or payload.get("from_station")
-                    or payload.get("to_station"),
-                    "event": event,
-                    "worker_id": payload.get("worker_id") or payload.get("operator_id"),
-                    "sim_sec": audit["sim_sec"],
-                }
-            )
+            entry = {
+                "station_id": payload.get("station_id")
+                or payload.get("from_station")
+                or payload.get("to_station"),
+                "event": event,
+                "worker_id": payload.get("worker_id") or payload.get("operator_id"),
+                "sim_sec": audit["sim_sec"],
+            }
+            if kind in ("deduction", "deduction_refund"):
+                entry["reason"] = payload.get("reason") or kind
+                entry["amount"] = float(payload.get("amount", 0) or 0)
+                entry["sim_unix"] = audit["sim_sec"]
+            history.append(entry)
         return {
             "ok": True,
             "serial_no": item["serial_no"],

@@ -391,6 +391,20 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     private var nextQaAt = 0.0
     private val spotCheckCooldown = HashMap<String, Double>()
 
+    // ---- C9：班长 W01 复核全厂 LOST（数据源 = /kanban/state 的 alerts[] 结构化条目）
+    /** 当前正在复核的一单（同一时刻 W01 只处理 1 单） */
+    private var lostReview: LostReviewTask? = null
+    /** 排队等复核的单（上限 Chaos.LOST_REVIEW_QUEUE_MAX） */
+    private val lostReviewQueue = ArrayList<LostReviewTask>()
+    /** 已经复核/已经由班长复活过的件号：同一 serial_no 只接一次单 */
+    private val lostReviewedSerials = HashSet<String>()
+    /** 已确认丢失、等下游「奇迹找回」冲正的件号（scan/in 时不再走 revive(lost)，直接扫入拿 refund） */
+    private val confirmedLostSerials = HashSet<String>()
+    private var nextLostPollAt = 0.0
+    var lostReviewCount = 0L
+    var confirmLostCount = 0L
+    var lostRefundCount = 0L
+
     // ---- 班长当面对账（DISHONESTY / PHANTOM 现场闭环）
     /** 当前正在处理的对账单（null = 空闲） */
     private var reconcileTask: ReconcileTask? = null
@@ -1212,11 +1226,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         }
     }
 
-    /** 班长此刻能不能抽身去对账（手里有货 / 正在揪人 / 已有核账单时先排队等着） */
+    /** 班长此刻能不能抽身去对账（手里有货 / 正在揪人 / 已有核账单 / 正在复核丢件时先排队等着） */
     private fun canStartReconcile(lead: WorkerAgent): Boolean {
         if (!onDutyNow()) return false
         if (lead.carryJobs.isNotEmpty() || lead.huntTarget != null) return false
         if (recoverTarget != null || spotTask != null) return false
+        if (lostReview != null) return false
         val ov = lead.overrideIntent
         if (ov != null && ov != "reconcile" && tod() < lead.overrideUntil) return false
         return true
@@ -1769,6 +1784,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         val sn = k.scanOut(st.id, w.cfg.id, w.cfg.id, type, simSec.toLong(), isPhantom = true)
         if (sn == null) { markWaitingLabel(st, w.cfg.id); return }
         val p = PhysicalPart(sn, type, st.id, isPhantom = true)
+        p.createdAt = simSec
         p.issuedAt = simSec
         st.outParts.add(p)
         st.addOut(type)                     // 账面也凭空多一件，下游才取得到（后端同样 +1）
@@ -1884,8 +1900,9 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 )
                 pushFeed(w.cfg.id, "${serial} 忘了扫入库，放下就走")
             } else if (!j.noScanIn) {
-                // 后端已经判丢的码：先复活再扫入，否则 409
-                if (serial in lostSerials) {
+                // 后端已经判丢的码：先复活再扫入，否则 409。
+                // 班长已确认丢失（confirmed_lost）的件反过来：不能再 revive（409），直接扫入拿 refund 冲正。
+                if (serial in lostSerials && serial !in confirmedLostSerials) {
                     val back = k.revive(serial, "lost", "W01", simSec.toLong(), fromStation = j.from)
                     if (!back) { task.retryAfter = simSec + 20; return }
                     lostSerials.remove(serial)
@@ -1895,7 +1912,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                         "revive_count" to part.reviveCount,
                     )
                 }
-                if (!k.scanIn(dest.id, w.cfg.id, serial, simSec.toLong())) {
+                val receipt = k.scanIn(dest.id, w.cfg.id, serial, simSec.toLong())
+                if (receipt == null) {
                     markWaitingLabel(dest, w.cfg.id, serial)
                     task.retryAfter = simSec + 30
                     emitEvent(
@@ -1906,10 +1924,13 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 }
                 part.scannedIn = true
                 scanInCount += 1
+                lostSerials.remove(serial)
+                lostReviewedSerials.add(serial)
                 emitEvent(
                     "scan_in", "station" to dest.id, "worker" to w.cfg.id, "serial" to serial,
                     "item" to j.type, "from" to j.from,
                 )
+                if (receipt.refunded) onLostRefund(w, dest, j.type, serial, receipt)
                 // 空气件骗进下游：下游留下永久正数死库存（等班长点检）
                 phantomSightings.firstOrNull { it.serial == serial && !it.handled }?.let {
                     it.stationId = dest.id
@@ -2015,6 +2036,314 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         pushFeed(w.cfg.id, "内急，把 ${serials.size} 件货随手搁在走廊（$why）")
     }
 
+    // ------------------------------------------------------------------
+    // C9 · 班长 W01 复核全厂 LOST（不止走廊丢件：alerts[] 里所有 code=LOST 的结构化条目）
+    //
+    // 数据源：GET /kanban/state 的 alerts[]（code=LOST + serial_no + station_id，禁止抠 msg）。
+    // 接单：同一 serial_no 只复核一次、同一时刻只处理 1 单、排队上限 2、acked 的不接。
+    // 判定：本地找得到实物（工站 outParts / 走廊 droppedParts / 搬运工手里）→ revive；
+    //       找不到（空气件、或件在摸鱼搬运工身上但人不在现场）→ confirm_lost 扣出产人工资。
+    // 之后若该件又被下游扫中（scanIn 回执带 refund）→ 播报「扣的钱退回来了」并落 lost_refund。
+    // ------------------------------------------------------------------
+
+    /** 轮询活跃 LOST 告警并接单（每 Chaos.LOST_POLL_SEC 一次，静默取 state 不重复播报） */
+    private fun pollLostAlerts() {
+        if (simSec < nextLostPollAt) return
+        nextLostPollAt = simSec + Chaos.LOST_POLL_SEC
+        val node = kanban?.stateQuiet() ?: return
+        val alerts = node["alerts"] ?: return
+        if (!alerts.isArray) return
+        for (a in alerts) {
+            if (a["code"]?.asText() != "LOST") continue
+            // 已处理（acked）的告警不接；/kanban/state 只回 acked=0，这里防御性再判一次
+            if (a["acked"]?.asBoolean() == true) continue
+            val sn = a["serial_no"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() } ?: continue
+            val sid = a["station_id"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() } ?: continue
+            val type = a["item_type"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
+            acceptLostReview(sn, sid, type)
+        }
+    }
+
+    /** 接一张 LOST 复核单（去重 + 排队上限）；真正的派单在 [stepLostReviews] 里做 */
+    private fun acceptLostReview(serial: String, stationId: String, itemType: String?) {
+        if (serial in lostReviewedSerials) return                  // 同一件只复核一次
+        if (lostReview?.serial == serial) return
+        if (lostReviewQueue.any { it.serial == serial }) return
+        if (recoverTarget?.part?.serialNo == serial) return        // 走廊捡件路径已经在处理
+        if (lostReviewQueue.size >= Chaos.LOST_REVIEW_QUEUE_MAX) return
+        lostSerials.add(serial)
+        val dropped = droppedParts.firstOrNull { it.part.serialNo == serial && !it.revived }
+        val skip = skippedParts.firstOrNull { it.serial == serial }
+        val st = stations.firstOrNull { it.id == stationId }
+        val findAt = skip?.stationId ?: stationId
+        val target = when {
+            dropped != null -> nearestWalkable(dropped.x.toInt() to dropped.y.toInt())
+            else -> stations.firstOrNull { it.id == findAt }?.cfg?.workPos ?: dockCell(findAt)
+        }
+        lostReviewQueue.add(
+            LostReviewTask(
+                serial, stationId, itemType ?: dropped?.part?.itemType, target,
+                dropped?.let { it.x to it.y }, skip?.stationId, simSec,
+            ),
+        )
+    }
+
+    /** 这件是否已经派给「复核 LOST」路径（走廊捡件路径别抢同一件） */
+    private fun lostReviewReserved(serial: String?): Boolean =
+        serial != null && (lostReview?.serial == serial || lostReviewQueue.any { it.serial == serial })
+
+    /** 每 tick 推进复核单：派单 → 寻路到场 → 现场翻找 3~4 秒 → 判定 → 恢复巡视 */
+    private fun stepLostReviews(dt: Double) {
+        if (!onDutyNow()) {
+            lostReview = null
+            lostReviewQueue.clear()
+            return
+        }
+        val lead = leadWorker ?: return
+        pollLostAlerts()
+
+        // ① 没有在复核的单就从队列取一张（把班长别的活都排前面，硬抢优先级会打断对账）
+        if (lostReview == null && lostReviewQueue.isNotEmpty() &&
+            lead.carryJobs.isEmpty() && lead.huntTarget == null && !lead.reconciling &&
+            reconcileTask == null && spotTask == null && recoverTarget == null &&
+            (lead.overrideIntent == null || lead.overrideIntent == "lost_review")
+        ) {
+            val task = lostReviewQueue.removeAt(0)
+            lostReview = task
+            lead.overrideIntent = "lost_review"
+            lead.overrideTarget = task.target
+            lead.overrideUntil = tod() + Chaos.LOST_REVIEW_TIMEOUT_SEC.toInt() + 300
+            lead.bubbleOverride = "来复核丢件 ${task.serial}…"
+            lead.bubbleOverrideUntil = simSec + 900
+            lostReviewCount += 1
+            emitEvent(
+                "lost_review", "serial" to task.serial, "station" to task.stationId,
+                "item" to task.itemType, "by" to lead.cfg.id,
+                "at_corridor" to (task.droppedAt != null),
+            )
+            pushFeed(lead.cfg.id, "去复核丢件 ${task.serial}")
+        }
+
+        val cur = lostReview ?: return
+        if (lead.carryJobs.isNotEmpty() || lead.huntTarget != null || lead.reconciling) return
+        // 走路超时（卡在死角/被人流挤住）：放弃这一单，别把班长钉死在路上
+        if (cur.arrivedAt < 0 &&
+            (simSec - cur.acceptedAt > Chaos.LOST_REVIEW_TIMEOUT_SEC || lead.overrideIntent != "lost_review")
+        ) {
+            giveUpLostReview(lead, cur, "walk_timeout")
+            return
+        }
+        val d = kotlin.math.hypot(
+            lead.x - (cur.target.first + 0.5),
+            lead.y - (cur.target.second + 0.5),
+        )
+        if (d > Chaos.LOST_REVIEW_REACH) return          // 还没到 1.0 格内，继续走
+        if (cur.arrivedAt < 0) {                          // 刚到现场：站定翻找 3~4 模拟秒（×dt 计时）
+            cur.arrivedAt = simSec
+            cur.judgeUntil = simSec + Chaos.LOST_REVIEW_SEC_MIN +
+                rnd.nextDouble() * (Chaos.LOST_REVIEW_SEC_MAX - Chaos.LOST_REVIEW_SEC_MIN)
+            lead.overrideTarget = nearestWalkable(lead.x.toInt() to lead.y.toInt())
+            lead.overrideUntil = tod() + 600
+            lead.bubbleOverride = "来复核丢件 ${cur.serial}…"
+            lead.bubbleOverrideUntil = simSec + 300
+            return
+        }
+        if (simSec < cur.judgeUntil) return
+        judgeLost(lead, cur)
+    }
+
+    /** 判定：本地有实物就复活，找不到就确认丢失扣出产人工资 */
+    private fun judgeLost(lead: WorkerAgent, task: LostReviewTask) {
+        // 漏扫件：实物就在下游 inBuf 里（这趟搬运忘了扫），当场补扫平账——不扣钱、不复活
+        val skipStation = task.rescanStation
+        if (skipStation != null) {
+            val skip = skippedParts.firstOrNull { it.serial == task.serial }
+            lead.bubbleOverride = "找到了，补扫 ${task.serial}"
+            lead.bubbleOverrideUntil = simSec + 6
+            lostReviewedSerials.add(task.serial)
+            emitEvent(
+                "lost_review_found", "serial" to task.serial, "station" to task.stationId,
+                "where" to "inbuf", "rescan_station" to skipStation, "by" to lead.cfg.id,
+            )
+            if (skip == null || rescanBy(lead.cfg.id, skipStation, skip.itemType, skip.serial, skip.from)) {
+                // skip==null：来之前现场已经补扫平账（rescanQueue），复核结论仍是「找到了」
+                pushFeed(lead.cfg.id, "复核找到 ${task.serial}（漏扫在 $skipStation），当场补扫平账")
+            } else {
+                emitEvent("lost_review_rescan_failed", "serial" to task.serial, "station" to skipStation)
+                lead.bubbleOverride = "找到了但补扫失败"
+                lead.bubbleOverrideUntil = simSec + 4
+            }
+            lostReview = null
+            lead.overrideIntent = null
+            lead.overrideTarget = null
+            return
+        }
+        val found = findPartLocally(task.serial)
+        if (found != null) {
+            reviveLostPart(lead, task, found)
+        } else {
+            confirmLostPart(lead, task)
+        }
+        lostReview = null
+        lostReviewedSerials.add(task.serial)
+        lead.overrideIntent = null
+        lead.overrideTarget = null
+        // 结论气泡再挂几秒（updateWorker 每 tick 会用 decide 的气泡覆盖普通 bubble）
+        lead.bubbleOverrideUntil = simSec + 6
+    }
+
+    /** 本地可知的现场：走廊 droppedParts / 工站 outParts / 搬运工手里 / 工位旁废料框（空气件不算实物） */
+    private fun findPartLocally(serial: String): FoundPart? {
+        droppedParts.firstOrNull { it.part.serialNo == serial && !it.revived }?.let {
+            return FoundPart(it.part, "corridor", it)
+        }
+        for (st in stations) {
+            st.outParts.firstOrNull { it.serialNo == serial && !it.isPhantom }?.let {
+                return FoundPart(it, "shelf", null)
+            }
+        }
+        for (w in workers) {
+            w.carryJobs.firstOrNull { it.part?.serialNo == serial }?.let {
+                return FoundPart(it.part!!, "carrier", null)
+            }
+        }
+        for ((stationId, bin) in discardBins) {
+            bin.firstOrNull { it.serialNo == serial }?.let {
+                emitEvent("lost_review_bin", "serial" to serial, "station" to stationId)
+                return FoundPart(it, "bin", null)
+            }
+        }
+        return null
+    }
+
+    /** 找到了 → 走现有 revive 路径（走廊丢件沿用 doReviveLost，含第 3 次「亲自限时护送」） */
+    private fun reviveLostPart(lead: WorkerAgent, task: LostReviewTask, found: FoundPart) {
+        val sn = task.serial
+        val part = found.part
+        if (found.where == "corridor") {
+            val d = found.dropped ?: return
+            lead.bubbleOverride = "找到了，复活 $sn"
+            lead.bubbleOverrideUntil = simSec + 6
+            lostReviewedSerials.add(sn)
+            // doReviveLost 自己落 lost_revived / lost_escort 并建护送任务（第 3 次以上）
+            doReviveLost(lead, d)
+            return
+        }
+        val ok = kanban?.revive(sn, "lost", lead.cfg.id, simUnix, fromStation = task.stationId) ?: false
+        if (!ok) {
+            emitEvent("lost_review_revive_failed", "serial" to sn, "station" to task.stationId,
+                "where" to found.where, "by" to lead.cfg.id)
+            lead.bubbleOverride = "复活失败，回头再说"
+            lead.bubbleOverrideUntil = simSec + 4
+            return
+        }
+        lostSerials.remove(sn)
+        lostReviewedSerials.add(sn)
+        part.reviveCount += 1
+        lostReviveCount += 1
+        emitEvent(
+            "lost_revived", "serial" to sn, "station" to task.stationId, "where" to found.where,
+            "revive_count" to part.reviveCount, "by" to lead.cfg.id,
+        )
+        lead.bubbleOverride = "找到了，复活 $sn"
+        lead.bubbleOverrideUntil = simSec + 6
+        pushFeed(lead.cfg.id, "复核找到 $sn（${found.where}），第 ${part.reviveCount} 次复活")
+        // 第 3 次复活：沿用「班长亲自限时护送」口径，把这件直接带到下游（废料框里的件另有 QA 流程，不抢）
+        if (part.reviveCount >= Chaos.REVIVE_ESCORT_AT && found.where == "shelf") {
+            startLostEscort(lead, part, task.stationId)
+        }
+    }
+
+    /**
+     * 班长亲自限时护送（契约 §9.3 第 3 次复活）：件还在货架上时按取货口径先扣出库数，
+     * 否则 out_buf 会虚高把工站堵成 BLOCKED。
+     */
+    private fun startLostEscort(lead: WorkerAgent, part: PhysicalPart, fromStation: String) {
+        val dest = stations.firstOrNull {
+            it.cfg.kind != "warehouse" && it.cfg.requires.contains(part.itemType)
+        } ?: return
+        val src = stations.firstOrNull { it.id == fromStation }
+        if (src != null && src.outParts.remove(part)) {
+            src.outBuf[part.itemType] = (src.countOut(part.itemType) - 1).coerceAtLeast(0)
+            val left = (src.countReserved(part.itemType) - 1).coerceAtLeast(0)
+            if (left == 0) src.reservedOut.remove(part.itemType) else src.reservedOut[part.itemType] = left
+            part.reserved = false
+        }
+        val j = TransferJob(++partSeq, part.itemType, fromStation, dest.id, "toDst", lead.x, lead.y, part = part)
+        j.dwellUntil = simSec + 1.0
+        jobs.add(j)
+        j.carrier = lead
+        lead.carryJobs.add(j)
+        emitEvent(
+            "lost_escort", "serial" to part.serialNo, "by" to lead.cfg.id,
+            "to" to dest.id, "revive_count" to part.reviveCount,
+        )
+        pushFeed(lead.cfg.id, "第 ${part.reviveCount} 次了，亲自把 ${part.serialNo} 送到 ${dest.cfg.name}")
+    }
+
+    /** 真找不到 → confirm_lost（非幂等，失败只记事件不重试），播报「先扣某某工资」 */
+    private fun confirmLostPart(lead: WorkerAgent, task: LostReviewTask) {
+        val sn = task.serial
+        val ok = kanban?.confirmLost(sn, lead.cfg.id, simUnix, "班长复核未找到") ?: false
+        if (!ok) {
+            emitEvent(
+                "confirm_lost_failed", "serial" to sn, "station" to task.stationId,
+                "by" to lead.cfg.id,
+            )
+            lead.bubbleOverride = "没找着…回头再确认"
+            lead.bubbleOverrideUntil = simSec + 4
+            return
+        }
+        confirmLostCount += 1
+        confirmedLostSerials.add(sn)
+        lostSerials.remove(sn)
+        val receipt = kanban?.lastConfirmLost
+        val name = receipt?.workerName?.takeIf { it.isNotBlank() }
+            ?: receipt?.workerId?.takeIf { it.isNotBlank() } ?: "出产人"
+        val amount = receipt?.amount ?: 0.0
+        emitEvent(
+            "confirm_lost", "serial" to sn, "station" to task.stationId,
+            "worker" to receipt?.workerId, "worker_name" to name, "amount" to amount,
+            "by" to lead.cfg.id, "report" to "班长复核未找到",
+        )
+        pushFeed(lead.cfg.id, "复核 $sn 没找着，确认丢失，先扣${name}工资 ${amount} 元")
+        lead.bubbleOverride = "没找着！确认丢失，先扣${name}工资！"
+        lead.bubbleOverrideUntil = simSec + 10
+    }
+
+    private fun giveUpLostReview(lead: WorkerAgent, cur: LostReviewTask, why: String) {
+        lostReview = null
+        lostReviewedSerials.add(cur.serial)
+        if (lead.overrideIntent == "lost_review") lead.overrideIntent = null
+        lead.overrideTarget = null
+        lead.bubbleOverride = null
+        emitEvent("lost_review_giveup", "serial" to cur.serial, "station" to cur.stationId, "why" to why)
+    }
+
+    /**
+     * 奇迹找回：班长确认丢失扣过款的件又被下游扫中，后端已自动冲正（refund.amount 为负）。
+     * 播报「扣的钱退回来了」，并落 lost_refund 事件供看板/验收对账。
+     */
+    private fun onLostRefund(
+        w: WorkerAgent,
+        dest: StationSim,
+        itemType: String?,
+        serial: String,
+        receipt: ScanInReceipt,
+    ) {
+        lostRefundCount += 1
+        confirmedLostSerials.remove(serial)
+        lostSerials.remove(serial)
+        emitEvent(
+            "lost_refund", "serial" to serial, "station" to dest.id, "item" to itemType,
+            "worker" to receipt.refundWorkerId, "amount" to receipt.refundAmount,
+            "by" to w.cfg.id,
+        )
+        pushFeed("SYS", "居然找到了！$serial 在 ${dest.cfg.name} 扫入，扣的钱退回来了！")
+        w.bubbleOverride = "扣的钱退回来了！"
+        w.bubbleOverrideUntil = simSec + 6
+    }
+
     /** 班长 W01 巡检捡丢件：后端判 LOST 后复活，最多 3 次，第 3 次亲自限时送到下游 */
     private fun stepLostRecovery(dt: Double) {
         if (!onDutyNow()) { recoverTarget = null; return }
@@ -2039,6 +2368,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         if (lead.overrideIntent != null && tod() < lead.overrideUntil) return
         val cand = droppedParts.filter {
             !it.revived && it.tries < Chaos.REVIVE_MAX_TRIES &&
+                !lostReviewReserved(it.part.serialNo) &&
                 it.ageOnDuty >= lostTimeoutOf(it.from) + Chaos.REVIVE_GRACE_SEC &&
                 simSec - it.lastTryAt >= Chaos.REVIVE_RETRY_SEC
         }.minByOrNull { it.droppedAt } ?: return
@@ -2077,6 +2407,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         d.revived = true
         droppedParts.remove(d)
         lostSerials.remove(sn)
+        lostReviewedSerials.add(sn)      // 走廊捡件也算复核过：同一件不再开复核单
         lostReviveCount += 1
         part.reviveCount += 1
         emitEvent(
@@ -2264,12 +2595,15 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         val actor = workers.firstOrNull { it.cfg.id == workerId } ?: return false
         val st = stations.firstOrNull { it.id == stationId } ?: return false
         if (!guardScanAt(actor, st, "scan_in_rescan")) return false
-        if (serial in lostSerials) {
+        if (serial in lostSerials && serial !in confirmedLostSerials) {
             if (!k.revive(serial, "lost", workerId, simSec.toLong(), fromStation = fromStation)) return false
             lostSerials.remove(serial)
         }
-        if (!k.scanIn(stationId, workerId, serial, simSec.toLong())) return false
+        val receipt = k.scanIn(stationId, workerId, serial, simSec.toLong()) ?: return false
         scanInCount += 1
+        lostSerials.remove(serial)
+        lostReviewedSerials.add(serial)
+        if (receipt.refunded) onLostRefund(actor, st, itemType, serial, receipt)
         skippedParts.removeAll { it.serial == serial }
         rescanQueue.removeAll { it.serial == serial }
         skippedSerials.remove(serial)
@@ -2477,6 +2811,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         updateTransfers(dtSec)
         stepInScans()                  // 规则 2/4：到下游逐件 scan/in（偶发漏扫）
         stepLostRecovery(dtSec)        // 规则 3：班长捡丢件复活（最多 3 次）
+        stepLostReviews(dtSec)         // C9：班长复核全厂 LOST（复活 or 确认丢失扣款）
         stepQaFlow()                   // 规则 7：次品送 ST10、妹红返修/报废
         stepRescanQueue()              // 规则 4：漏扫件现场补扫，负库存回正
         stepReconcile(dtSec)           // 班长当面找当事人对账（DISHONESTY / PHANTOM 现场闭环）
@@ -2776,10 +3111,13 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         if (cj != null) {
             // G：送到下游要停在该工站 work_pos 旁（入库扫码枪就在那儿），不再在码头远程扫
             val dest = stations.firstOrNull { it.id == cj.to }
+            val src = stations.firstOrNull { it.id == cj.from }
             val cell = if (cj.phase == "toSrc") dockCell(cj.from) else (dest?.let { scanSpot(it) } ?: dockCell(cj.to))
             val n = w.carryJobs.size
-            val label = if (cj.phase == "toDst") "送料到 ${cj.to}${if (n > 1) " ×$n" else ""}"
-            else "去 ${cj.from} 取料"
+            val toName = dest?.cfg?.name ?: cj.to
+            val fromName = src?.cfg?.name ?: cj.from
+            val label = if (cj.phase == "toDst") "送料到 ${toName}${if (n > 1) " ×$n" else ""}"
+            else "去 ${fromName} 取料"
             return Desired("carry", cell, null, label)
         }
 
@@ -2851,6 +3189,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
                 "slack" -> "摸鱼中"
                 "smoke" -> "抽烟"
                 "recover" -> "去捡丢件"
+                "lost_review" -> "去复核丢件"
                 "spot_check" -> "去核账"
                 "qa_revive" -> "去收次品"
                 "crowd" -> w.crowdBubble ?: "凑热闹"
@@ -3454,6 +3793,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             // WP-3 规则 1 前置：仓库出料也必须是「实物」，先囤在未扫码区，等仓管批量 scan/out 打码。
             // 之前这里只有计数没有实物，下游一直漏扫、扣成负数（联机实测 149 条 DISHONESTY 的根因）。
             val part = PhysicalPart(null, target, s.id)
+            part.createdAt = simSec
             if (rnd.nextDouble() < Chaos.RAW_DEFECT_PROB) {      // 供应商来料隐蔽损坏
                 part.defect = true
                 part.defectCause = "supplier"
@@ -3474,9 +3814,10 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             val donor = stations.firstOrNull { it !== s && it.cfg.produces.contains(p) } ?: continue
             // WP-3：只搬「已经扫码打标、带真实 serial_no」的实物。
             // 未扫码堆积（unscannedOut）在打标之前不能往下游走，否则下游扫不进、账越扣越负。
+            // FIFO：按入缓存/产出时刻升序取，先出库的先搬——老件不再被新件插队压在货架上吃灰。
             val part = donor.outParts
                 .filter { it.itemType == p && !it.reserved }
-                .minByOrNull { it.issuedAt }
+                .minByOrNull { it.fifoAt }
                 ?: continue
             part.reserved = true
             donor.reservedOut[p] = donor.countReserved(p) + 1   // 只预留，不真扣，上游才看得到堵
@@ -3616,6 +3957,7 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         for (p in c.produces) if (s.outTotal < c.outCap) {
             s.addOut(p)
             val part = PhysicalPart(null, p, s.id)
+            part.createdAt = simSec
             if (rnd.nextDouble() < defectP) {
                 part.defect = true
                 part.defectCause = if (rnd.nextDouble() < 0.4) "supplier" else "skill"
@@ -3821,6 +4163,11 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         sb.append(",\"crowd\":").append(crowdCount)
         sb.append(",\"private_ask\":").append(privateAskCount)
         sb.append(",\"plant_network_down\":").append(plantOutage)
+        // C9：班长复核全厂 LOST 的验收字段（只增不改）
+        sb.append(",\"lost_review\":").append(lostReviewCount)
+        sb.append(",\"lost_review_queue\":").append(lostReviewQueue.size)
+        sb.append(",\"confirm_lost\":").append(confirmLostCount)
+        sb.append(",\"lost_refund\":").append(lostRefundCount)
         sb.append('}')
 
         if (slim) { sb.append("}"); return sb.toString() }
@@ -3852,6 +4199,72 @@ class World(val cfg: Config, seed: Long = 20261127L) {
 
     fun applySpeed(v: Int) {
         speed = v.coerceIn(1, 100)
+    }
+
+    /**
+     * 验收构造（POST /control action=lost_confirm_probe）：直接让 W01 对一件活跃 LOST 走确认丢失分支
+     * （不等寻路，用来稳定复现扣款回执/气泡/事件）。正常节拍里由 [stepLostReviews] 自动走同一条路径。
+     */
+    fun debugLostConfirmProbe(serial: String? = null): String {
+        val k = kanban ?: return "{\"ok\":false,\"why\":\"offline\"}"
+        val lead = leadWorker ?: return "{\"ok\":false,\"why\":\"no_lead\"}"
+        var sn = serial?.takeIf { it.isNotBlank() }
+        var sid = ""
+        var type: String? = null
+        val node = k.stateQuiet()
+        val alerts = node?.get("alerts")
+        if (sn != null) {
+            alerts?.firstOrNull { it["serial_no"]?.asText() == sn }?.let {
+                sid = it["station_id"]?.takeIf { v -> !v.isNull }?.asText().orEmpty()
+                type = it["item_type"]?.takeIf { v -> !v.isNull }?.asText()
+            }
+        } else if (alerts != null && alerts.isArray) {
+            val hit = alerts.firstOrNull {
+                it["code"]?.asText() == "LOST" &&
+                    it["acked"]?.asBoolean() != true &&
+                    it["serial_no"]?.takeIf { v -> !v.isNull }?.asText()?.isNotBlank() == true &&
+                    it["station_id"]?.takeIf { v -> !v.isNull }?.asText()?.isNotBlank() == true
+            }
+            if (hit != null) {
+                sn = hit["serial_no"].asText()
+                sid = hit["station_id"].asText()
+                type = hit["item_type"]?.takeIf { v -> !v.isNull }?.asText()
+            }
+        }
+        val serialNo = sn ?: return "{\"ok\":false,\"why\":\"no_lost_alert\"}"
+        confirmLostPart(lead, LostReviewTask(serialNo, sid, type, (0 to 0), null, null, simSec))
+        lostReviewedSerials.add(serialNo)
+        // 给验收/复盘留痕：这条 confirm_lost 是 /control 构造的，不是自然复核
+        emitEvent("lost_probe_constructed", "mode" to "confirm_lost", "serial" to serialNo)
+        val r = k.lastConfirmLost
+        return "{\"ok\":" + (r != null) + ",\"constructed\":true,\"serial\":\"${J.esc(serialNo)}\"," +
+            "\"station\":\"$sid\",\"worker\":\"${J.esc(r?.workerId ?: "")}\"," +
+            "\"worker_name\":\"${J.esc(r?.workerName ?: "")}\",\"amount\":" + J.n2(r?.amount ?: 0.0) + "}"
+    }
+
+    /**
+     * 验收构造（POST /control action=lost_refund_probe）：把一件班长已确认丢失的件在下游「奇迹找回」
+     * 扫入一次，验证 scan/in 的 refund 冲正 + 「扣的钱退回来了」播报链路。
+     * 正常节拍几乎不会自然出现（复核没找到 = 本地确实没有实物），所以只留这个显式入口做联调演示。
+     */
+    fun debugLostRefundProbe(serial: String? = null): String {
+        val k = kanban ?: return "{\"ok\":false,\"why\":\"offline\"}"
+        val sn = serial?.takeIf { it.isNotBlank() } ?: confirmedLostSerials.firstOrNull()
+            ?: return "{\"ok\":false,\"why\":\"no_confirmed_lost\"}"
+        val dest = stations.firstOrNull { it.cfg.deactivateOnIn && it.cfg.kind != "warehouse" }
+            ?: stations.firstOrNull { it.cfg.kind == "process" }
+            ?: return "{\"ok\":false,\"why\":\"no_station\"}"
+        val actor = dest.operator?.let { id -> workers.firstOrNull { it.cfg.id == id } }
+            ?: leadWorker ?: return "{\"ok\":false,\"why\":\"no_worker\"}"
+        val receipt = k.scanIn(dest.id, actor.cfg.id, sn, simUnix)
+            ?: return "{\"ok\":false,\"why\":\"scan_in_failed\",\"serial\":\"${J.esc(sn)}\"}"
+        scanInCount += 1
+        if (receipt.refunded) onLostRefund(actor, dest, null, sn, receipt)
+        emitEvent("lost_probe_constructed", "mode" to "lost_refund", "serial" to sn)
+        return "{\"ok\":true,\"constructed\":true,\"serial\":\"${J.esc(sn)}\"," +
+            "\"station\":\"${dest.id}\",\"worker\":\"${actor.cfg.id}\"," +
+            "\"refund_worker\":\"${J.esc(receipt.refundWorkerId ?: "")}\"," +
+            "\"refund_amount\":" + J.n2(receipt.refundAmount) + "}"
     }
 
     /** 验收①：构造一次远程扫码（人离目标工站很远）→ 必须被拒、事件落盘、账本零变更 */

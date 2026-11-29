@@ -34,8 +34,12 @@ class PhysicalPart(
     val scanned: Boolean get() = serialNo != null
     /** 已被转料任务预订，避免同一件被两个下游同时占用 */
     var reserved: Boolean = false
-    /** 出库扫码时刻（模拟秒），用于超时件优先配送 */
+    /** 诞生时刻（模拟秒）：产出 / 补货 / 空气件落地的时刻，FIFO 领料按它升序取 */
+    var createdAt: Double = 0.0
+    /** 出库扫码时刻（模拟秒），用于超时件优先配送；旧件缺 createdAt 时回落用它 */
     var issuedAt: Double = 0.0
+    /** FIFO 排序键：入缓存/产出时刻（复用 simSec 唯一时钟，不另造一套） */
+    val fifoAt: Double get() = if (createdAt > 0.0) createdAt else issuedAt
     /** 丢件复活次数（契约 §9.3：达 3 次班长限时亲自入库） */
     var reviveCount: Int = 0
     /**
@@ -59,6 +63,23 @@ data class KanbanAlert(
     val msg: String?,
     val itemType: String? = null,
     val workerId: String? = null,
+)
+
+/** scan/in 回执：`refund` 非空表示「已确认丢失的件又被下游扫中」，金额为负 = 把扣的工资补发回去。 */
+class ScanInReceipt(
+    val refundWorkerId: String? = null,
+    /** 负数 = 补发（契约 v1.4 的 deduction_refund） */
+    val refundAmount: Double = 0.0,
+) {
+    val refunded: Boolean get() = refundAmount != 0.0
+}
+
+/** confirm_lost 回执：谁被扣、扣了多少（供班长播报「先扣某某工资」）。 */
+class ConfirmLostReceipt(
+    val serialNo: String,
+    val workerId: String,
+    val workerName: String,
+    val amount: Double,
 )
 
 /**
@@ -120,12 +141,45 @@ class KanbanClient(
         return node["serial_no"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
     }
 
-    /** POST /api/v1/scan/in（非幂等！失败返回 false，调用方进 WAITING_LABEL） */
-    fun scanIn(stationId: String, workerId: String, serialNo: String, simSec: Long): Boolean {
-        if (offline) return false
+    /** POST /api/v1/scan/in（非幂等！失败返回 null，调用方进 WAITING_LABEL）。
+     *  成功回执里带 `refund`：该件之前被 confirm_lost 扣过款、这次又被扫中，金额为负表示补发。 */
+    fun scanIn(stationId: String, workerId: String, serialNo: String, simSec: Long): ScanInReceipt? {
+        if (offline) return null
         val body = "{\"station_id\":\"${J.esc(stationId)}\",\"worker_id\":\"${J.esc(workerId)}\"," +
             "\"serial_no\":\"${J.esc(serialNo)}\",\"sim_unix\":$simSec}"
-        return post("/api/v1/scan/in", body) != null
+        val node = post("/api/v1/scan/in", body) ?: return null
+        val refund = node["refund"]?.takeIf { it.isObject }
+        if (refund == null) return ScanInReceipt()
+        return ScanInReceipt(
+            refundWorkerId = refund["worker_id"]?.takeIf { !it.isNull }?.asText(),
+            refundAmount = refund["amount"]?.asDouble() ?: 0.0,
+        )
+    }
+
+    /** 最近一次 confirm_lost 的成功回执（扣款人/金额）；失败或离线时为 null。 */
+    @Volatile
+    var lastConfirmLost: ConfirmLostReceipt? = null
+        private set
+
+    /**
+     * POST /api/v1/supervisor/confirm_lost（非幂等！失败返回 false，绝不重试）。
+     * 只有 `state=lost` 的件能确认；成功后扣款人/金额放进 [lastConfirmLost] 供班长播报。
+     */
+    fun confirmLost(serialNo: String, operatorId: String, simSec: Long, report: String? = null): Boolean {
+        lastConfirmLost = null
+        if (offline) return false
+        val body = "{\"serial_no\":\"${J.esc(serialNo)}\",\"operator_id\":\"${J.esc(operatorId)}\"," +
+            "\"sim_unix\":$simSec" +
+            (if (report != null) ",\"report\":\"${J.esc(report)}\"" else "") + "}"
+        val node = post("/api/v1/supervisor/confirm_lost", body) ?: return false
+        if (node["state"]?.asText() != "confirmed_lost") return false
+        lastConfirmLost = ConfirmLostReceipt(
+            serialNo = serialNo,
+            workerId = node["deducted_worker_id"]?.takeIf { !it.isNull }?.asText().orEmpty(),
+            workerName = node["deducted_worker_name"]?.takeIf { !it.isNull }?.asText().orEmpty(),
+            amount = node["amount"]?.asDouble() ?: 0.0,
+        )
+        return true
     }
 
     /**
@@ -175,6 +229,12 @@ class KanbanClient(
     /** GET /api/v1/kanban/state（前端用；模拟器留口子做联调自检） */
     fun state(): JsonNode? = if (offline) null else get("/api/v1/kanban/state")
 
+    /**
+     * GET /api/v1/kanban/state，但**不**把响应里的 alerts[] 转成 sim 事件。
+     * 班长复核 LOST 要周期性看活跃告警，同一批告警每 5 秒重发一次播报会刷屏，所以走静默口子。
+     */
+    fun stateQuiet(): JsonNode? = if (offline) null else call("GET", "/api/v1/kanban/state", null, false)
+
     /** GET /api/v1/health：离线/不可达一律 false（W05 修枪后靠它判断「修好没有」） */
     fun health(): Boolean {
         if (offline) return false
@@ -188,7 +248,7 @@ class KanbanClient(
 
     private fun post(path: String, json: String): JsonNode? = call("POST", path, json)
 
-    private fun call(method: String, path: String, body: String?): JsonNode? {
+    private fun call(method: String, path: String, body: String?, emitAlertsOnSuccess: Boolean = true): JsonNode? {
         val h = http ?: return null
         val b = try {
             HttpRequest.newBuilder(URI.create(base + path))
@@ -217,7 +277,7 @@ class KanbanClient(
                 ) rollbackFlag = true
                 null                       // 400/404/409/503/500 一律当失败：不重试，交给 WAITING_LABEL
             } else {
-                emitAlerts(node)
+                if (emitAlertsOnSuccess) emitAlerts(node)
                 node
             }
         } catch (_: Exception) {

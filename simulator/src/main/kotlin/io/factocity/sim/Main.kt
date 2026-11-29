@@ -333,6 +333,22 @@ fun main(args: Array<String>) {
                         )
                         return@post
                     }
+                    // C9 验收构造：把一件已确认丢失的件在下游「奇迹找回」扫入，验证 refund 冲正播报
+                    "lost_refund_probe" -> {
+                        call.respondText(
+                            world.debugLostRefundProbe(value?.asText()),
+                            ContentType.Application.Json,
+                        )
+                        return@post
+                    }
+                    // C9 验收构造：直接走「确认丢失」分支，稳定复现扣款回执/事件
+                    "lost_confirm_probe" -> {
+                        call.respondText(
+                            world.debugLostConfirmProbe(value?.asText()),
+                            ContentType.Application.Json,
+                        )
+                        return@post
+                    }
                     null -> {}
                     else -> {}
                 }

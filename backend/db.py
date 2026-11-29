@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS items (
     serial_no             TEXT NOT NULL UNIQUE,
     station_id            TEXT,
     item_type             TEXT NOT NULL,
-    -- in_transit / in_buffer / lost / qa_pending / consumed / archived / scrapped
+    -- in_transit / in_buffer / lost / confirmed_lost / qa_pending / consumed /
+    -- archived / scrapped
     state                 TEXT NOT NULL DEFAULT 'in_transit',
     enable                INTEGER NOT NULL DEFAULT 1,
     taint                 TEXT NOT NULL DEFAULT '[]',
@@ -461,6 +462,29 @@ class Database:
             "worker_id": worker_id,
         }
 
+    def ack_alerts(self, serial_no: str, code: Optional[str] = None) -> int:
+        """把某件的活跃告警置为已处理（找回/冲正后消警），返回处理条数。"""
+        if code is None:
+            rows = self.query(
+                "SELECT id FROM alerts WHERE serial_no=? AND acked=0", (serial_no,)
+            )
+        else:
+            rows = self.query(
+                "SELECT id FROM alerts WHERE serial_no=? AND code=? AND acked=0",
+                (serial_no, code),
+            )
+        if not rows:
+            return 0
+        if code is None:
+            self.execute("UPDATE alerts SET acked=1 WHERE serial_no=? AND acked=0",
+                         (serial_no,))
+        else:
+            self.execute(
+                "UPDATE alerts SET acked=1 WHERE serial_no=? AND code=? AND acked=0",
+                (serial_no, code),
+            )
+        return len(rows)
+
     def active_alerts(self, limit: int = 200) -> List[Dict[str, Any]]:
         rows = self.query(
             "SELECT level, code, serial_no, station_id, msg, sim_sec, item_type, worker_id "
@@ -556,8 +580,10 @@ class Database:
         return [{"worker_id": r["owner_id"], "qty": int(r["qty"])} for r in rows]
 
     def stats_deductions(self) -> List[Dict[str, Any]]:
+        """扣款与退款流水；退款记负数，净额直接求和即为 0。"""
         rows = self.query(
-            "SELECT id, payload, sim_sec FROM audit_logs WHERE kind='deduction' "
+            "SELECT id, kind, payload, sim_sec FROM audit_logs "
+            "WHERE kind IN ('deduction','deduction_refund') "
             "ORDER BY id DESC LIMIT 200"
         )
         out = []
@@ -567,7 +593,7 @@ class Database:
                 {
                     "worker_id": payload.get("worker_id"),
                     "amount_yuan": float(payload.get("amount", 0) or 0),
-                    "reason": payload.get("reason"),
+                    "reason": payload.get("reason") or r["kind"],
                     "sim_sec": r["sim_sec"],
                 }
             )
@@ -575,7 +601,9 @@ class Database:
 
     def deductions_total(self) -> float:
         total = 0.0
-        for r in self.query("SELECT payload FROM audit_logs WHERE kind='deduction'"):
+        for r in self.query(
+            "SELECT payload FROM audit_logs WHERE kind IN ('deduction','deduction_refund')"
+        ):
             total += float(parse_json(r["payload"], {}).get("amount", 0) or 0)
         return round(total, 2)
 

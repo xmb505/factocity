@@ -245,7 +245,7 @@
         "调停"
       ],
       "smoker": false,
-      "certified_stations": [],
+      "certified_stations": ["ST01"],
       "batch_habit": 0.85,
       "skip_scan_prob": 0.028,
       "phantom_prob": 0.0007,

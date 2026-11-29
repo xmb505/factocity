@@ -157,6 +157,19 @@ object Chaos {
     /** 追击超时（模拟秒）：找不到人就放弃，别让班长满厂转一整天 */
     const val RECONCILE_CHASE_TIMEOUT_SEC = 180.0
 
+    // ---- C9：班长 W01 复核全厂 LOST -----------------------------------------
+    /** 每 5 模拟秒拉一次 /kanban/state 的活跃告警（轮询用 simSec 计时，不按 tick 数） */
+    const val LOST_POLL_SEC = 5.0
+    /** 走到工站 work_pos / 走廊丢件点 1.0 格内才算到场 */
+    const val LOST_REVIEW_REACH = 1.0
+    /** 到场后现场翻找 3~4 模拟秒 */
+    const val LOST_REVIEW_SEC_MIN = 3.0
+    const val LOST_REVIEW_SEC_MAX = 4.0
+    /** 一单未完成时最多再排队 2 单（再多直接丢了，宁可漏不许堆） */
+    const val LOST_REVIEW_QUEUE_MAX = 2
+    /** 单张复核单最多耗 10 分钟（走不到就放弃，别把班长钉死在路上） */
+    const val LOST_REVIEW_TIMEOUT_SEC = 600.0
+
     // ---- 小程序 -------------------------------------------------------------
 
     /** 每件扫码耗时（模拟秒） */
@@ -253,6 +266,31 @@ class SpotTask(
     val serial: String?,
     val kind: String,
 )
+
+/**
+ * C9：班长 W01 的一张 LOST 复核单（接单 → 走到现场 → 现场看 3~4 秒 → 复活 or 确认丢失）。
+ * 数据源只认 /kanban/state 的 alerts[]：code=LOST 且带 serial_no + station_id 的结构化条目。
+ */
+class LostReviewTask(
+    val serial: String,
+    val stationId: String,
+    val itemType: String?,
+    /** 寻路目标格：走廊丢件点或工站 work_pos */
+    val target: Pair<Int, Int>,
+    /** 有走廊实物才填；null = 去工站找 */
+    val droppedAt: Pair<Double, Double>?,
+    /** 这趟搬运漏扫了（实物就在该下游 inBuf 里）：去这个工站补扫，不扣款 */
+    val rescanStation: String?,
+    val acceptedAt: Double,
+) {
+    /** 第一次到现场的模拟秒（<0 = 还在路上） */
+    var arrivedAt = -1.0
+    /** 翻找结束时刻 */
+    var judgeUntil = 0.0
+}
+
+/** 复核时在本地找到的实物及其现场位置：corridor=走廊地上 / shelf=工站输出缓存 / carrier=搬运工手里。 */
+class FoundPart(val part: PhysicalPart, val where: String, val dropped: DroppedPart?)
 
 /** 一趟搬运里忘扫的那一件：实物已经到了下游，账面还挂在在途（班长可补扫）。 */
 class SkippedPart(

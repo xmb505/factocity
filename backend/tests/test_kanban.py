@@ -61,6 +61,25 @@ def feed(client, station="ST02", item_type="shell_raw", worker="W17", sim_sec=0)
     return out, inn
 
 
+def make_lost_item(client, sim=0, timeout=301):
+    """造一个在途超时被系统判 LOST 的件，返回工件号。"""
+    clock(client, sim, True)
+    serial = scan_out(client, "ST01", "W01", "shell_raw", sim)["serial_no"]
+    clock(client, sim + timeout, True)
+    assert detail(client, serial)["state"] == "lost"
+    return serial
+
+
+def confirm_lost(client, serial_no, sim, operator="W01", report=None):
+    r = client.post(
+        f"{API}/supervisor/confirm_lost",
+        json={"serial_no": serial_no, "operator_id": operator,
+              "sim_unix": sim, "report": report},
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 def state(client):
     r = client.get(f"{API}/kanban/state")
     assert r.status_code == 200, r.text
@@ -712,3 +731,142 @@ def test_scan_out_accepts_sim_unix(client):
     )
     assert r.status_code == 200, r.text
     assert SERIAL_RE.match(r.json()["serial_no"])
+
+
+# ------------------------------- C9：确认丢失扣款 + 下游扫中自动冲正补发
+def test_confirm_lost_requires_lost_state(client):
+    """只有系统判 LOST 的件才能确认丢失；在途 / 已归档一律 409 field=state。"""
+    clock(client, 0, True)
+    serial = scan_out(client, "ST01", "W01", "shell_raw", 0)["serial_no"]
+
+    in_transit = client.post(
+        f"{API}/supervisor/confirm_lost",
+        json={"serial_no": serial, "operator_id": "W01",
+              "sim_unix": 1, "report": "还没超时"},
+    )
+    assert in_transit.status_code == 409, in_transit.text
+    err = error_of(in_transit)
+    assert err["code"] == "CONFLICT" and err["field"] == "state"
+    assert detail(client, serial)["state"] == "in_transit"
+
+    # 已扫入归档的件也不能再确认丢失
+    scan_in(client, "ST02", "W17", serial, 2)
+    archived = client.post(
+        f"{API}/supervisor/confirm_lost",
+        json={"serial_no": serial, "operator_id": "W01", "sim_unix": 3},
+    )
+    assert archived.status_code == 409, archived.text
+    assert error_of(archived)["field"] == "state"
+
+
+def test_confirm_lost_deducts_producer_and_keeps_enable(client):
+    serial = make_lost_item(client)
+    before = state(client)["stats"]["deductions"]
+    assert before == []
+
+    res = confirm_lost(client, serial, 400, report="货架/监控复核未找到")
+    assert res["ok"] is True
+    assert res["serial_no"] == serial
+    assert res["state"] == "confirmed_lost"
+    assert res["deducted_worker_id"] == "W01"          # 当初扫出库的人
+    assert res["deducted_worker_name"] == "星熊勇仪"
+    assert res["amount"] == 100.0
+    assert res["sim_unix"] == 400
+
+    item = detail(client, serial)
+    assert item["state"] == "confirmed_lost"
+    assert item["enable"] == 1                          # 保留活跃，等下游扫中冲正
+    # 上游 out_buf 按件扣回（scan_out +1 → confirm -1 → 0）
+    assert station(state(client), "ST01")["out_buf"].get("shell_raw", 0) == 0
+
+    after = state(client)["stats"]["deductions"]
+    assert len(after) == 1
+    assert after[0] == {
+        "worker_id": "W01", "amount_yuan": 100.0,
+        "reason": "lost_confirmed", "sim_sec": 400,
+    }
+
+    # 中文 error 告警，物料/工件号/姓名/金额都要有
+    alerts = [a for a in state(client)["alerts"]
+              if a["code"] == "LOST" and a["serial_no"] == serial]
+    confirmed = [a for a in alerts if "确认丢失" in a["msg"]]
+    assert confirmed and confirmed[0]["level"] == "error"
+    msg = confirmed[0]["msg"]
+    assert "外壳毛坯" in msg and serial in msg
+    assert "星熊勇仪" in msg and "100" in msg
+
+    history = [h for h in item["history"] if h["event"] == "lost_confirmed"]
+    assert len(history) == 1
+    assert history[0]["reason"] == "lost_confirmed"
+    assert history[0]["worker_id"] == "W01"
+    assert history[0]["amount"] == 100.0
+    assert history[0]["sim_unix"] == 400
+
+
+def test_confirmed_lost_scan_in_refunds_and_nets_zero(client):
+    """完整链路：出库 → 超时 LOST → 班长确认丢失扣 100 → 下游扫中 → 净扣款 0。"""
+    serial = make_lost_item(client)
+    confirm_lost(client, serial, 400)
+    deducted = state(client)["stats"]["deductions"]
+    assert len(deducted) == 1
+    assert sum(d["amount_yuan"] for d in deducted) == 100.0
+
+    res = scan_in(client, "ST02", "W17", serial, 500)
+    assert res["previous_state"] == "confirmed_lost"
+    assert res["refund"] == {"worker_id": "W01", "amount": -100.0}
+
+    # 醒目提示原文
+    msgs = [a["msg"] for a in res["alerts"] if a["code"] == "LOST"]
+    assert msgs == [
+        f"虚惊一场：{serial} 已在外壳注塑扫入，撤销对星熊勇仪的丢件扣款并补发工资"
+    ]
+
+    # 净额归零
+    ledger = state(client)["stats"]["deductions"]
+    assert sum(d["amount_yuan"] for d in ledger) == 0
+    refund = [d for d in ledger if d["reason"] == "deduction_refund"]
+    assert refund == [{
+        "worker_id": "W01", "amount_yuan": -100.0,
+        "reason": "deduction_refund", "sim_sec": 500,
+    }]
+
+    # 件按普通 scan/in 正常入库
+    item = detail(client, serial)
+    assert item["state"] == "archived" and item["enable"] == 0
+    assert item["current_station_id"] == "ST02"
+
+    # 追溯两条：扣款 + 补发
+    events = {h["event"]: h for h in item["history"]}
+    assert events["lost_confirmed"]["amount"] == 100.0
+    assert events["lost_confirmed"]["reason"] == "lost_confirmed"
+    assert events["lost_confirmed"]["worker_id"] == "W01"
+    assert events["lost_confirmed"]["sim_unix"] == 400
+    assert events["deduction_refund"]["amount"] == -100.0
+    assert events["deduction_refund"]["reason"] == "deduction_refund"
+    assert events["deduction_refund"]["worker_id"] == "W01"
+    assert events["deduction_refund"]["sim_unix"] == 500
+
+
+def test_confirmed_lost_scan_in_does_not_double_deduct_out_buf(client):
+    serial = make_lost_item(client)
+    confirm_lost(client, serial, 400)
+    assert station(state(client), "ST01")["out_buf"].get("shell_raw", 0) == 0
+
+    scan_in(client, "ST02", "W17", serial, 500)
+    # 冲正时不再扣上游 dout：仍是 0，不能变成 -1
+    assert station(state(client), "ST01")["out_buf"].get("shell_raw", 0) == 0
+    assert station(state(client), "ST02")["in_buf"]["shell_raw"] == 1
+
+
+def test_lost_scan_in_acks_alert_without_deduction(client):
+    """未确认丢失的 lost 件被直接扫中：正常入库、消警、不产生任何扣款。"""
+    serial = make_lost_item(client)
+    assert [a for a in state(client)["alerts"]
+            if a["code"] == "LOST" and a["serial_no"] == serial]
+
+    res = scan_in(client, "ST02", "W17", serial, 400)
+    assert res["previous_state"] == "lost"
+    assert res["refund"] is None and res["alerts"] == []
+    assert state(client)["stats"]["deductions"] == []
+    assert [a for a in state(client)["alerts"]
+            if a["code"] == "LOST" and a["serial_no"] == serial] == []
