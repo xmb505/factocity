@@ -134,7 +134,7 @@ export default function StationDetail({
               </div>
             </>
           ) : (
-            bufRows(station.in_buf, station.in_cap)
+            bufRows(station.in_buf, station.in_cap_per_part ?? station.in_cap)
           )}
         </div>
         <div>

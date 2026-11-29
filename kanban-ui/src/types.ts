@@ -39,6 +39,7 @@ export interface StationFrame {
   kind: string
   deactivate_on_in: boolean
   in_cap: number
+  in_cap_per_part?: number
   out_cap: number
   in_buf: Record<string, number>
   out_buf: Record<string, number>

@@ -93,7 +93,10 @@ export function stationLevel(st: StationFrame, alerts: KanbanAlert[]): StationLe
 
   if (lost > 0) mild.push(`丢件 ${lost} · 最长滞留 ${worstStagnant}s`)
   // 成品仓的 in_buf 是累计入仓件数，天然会超过 in_cap，不能当爆容
-  if (!finished && inTotal > st.in_cap) mild.push(`入缓存爆容 ${inTotal}/${st.in_cap}`)
+  const perPartCap = st.in_cap_per_part ?? st.in_cap
+  const anyPartOver = Object.values(st.in_buf).some((v) => v > perPartCap)
+  const isOver = !finished && (inTotal > st.in_cap || anyPartOver)
+  if (isOver) mild.push(`入缓存爆容 ${inTotal}/${st.in_cap}`)
 
   const level: Severity =
     severe.length > 0 ? 'error' : mild.length > 0 ? 'warn' : 'none'
@@ -106,7 +109,7 @@ export function stationLevel(st: StationFrame, alerts: KanbanAlert[]): StationLe
     negative: hasNegative(st.in_buf) || hasNegative(st.out_buf),
     escalated,
     wrong: wrongMaterial,
-    over: !finished && inTotal > st.in_cap,
+    over: isOver,
   }
 }
 

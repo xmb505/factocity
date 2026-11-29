@@ -11,7 +11,9 @@
 #   - 已在运行且健康的服务直接复用，日志里标 [reuse]；复用进程不写 pid 文件。
 #   - stop 只停本脚本自己起的进程（.run/<name>.pid），绝不 pkill/按名字杀。
 #   - 端口可用环境变量覆盖：BACKEND_PORT / SIM_PORT / FRONTEND_PORT（默认 8000/8787/5173）。
-#   - KANBAN_FRESH_DB=1（默认）时，本脚本自起后端前把旧看板库归档到 /tmp，避免 in_buf 跨轮累积。
+#   - 默认 KANBAN_FRESH_DB=0：restart/stop+start 保留看板库与模拟器时钟（C12），时间续跑、账不清零。
+#   - KANBAN_FRESH_DB=1 才清库：自起后端前把旧库归档到 /tmp，并给模拟器加 --reset-clock 同时归档 sim_unix.txt，
+#     保证「新库配 Day1 07:55」严格同起点（清库要显式要，避免“重启=清库”的误会）。
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
@@ -20,7 +22,8 @@ SIM_PORT="${SIM_PORT:-8787}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
 KANBAN_PORT="${KANBAN_PORT:-5174}"
 # 1=启动前归档旧库（默认）；0=续用旧库
-KANBAN_FRESH_DB="${KANBAN_FRESH_DB:-1}"
+# 默认保留（0）；要清库请显式 KANBAN_FRESH_DB=1
+KANBAN_FRESH_DB="${KANBAN_FRESH_DB:-0}"
 KANBAN_DB_PATH="${KANBAN_DB:-$ROOT/backend/kanban.db}"
 SIM_BIN="$ROOT/simulator/build/install/kappa-sim/bin/kappa-sim"
 JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/temurin-21-jdk-amd64}"

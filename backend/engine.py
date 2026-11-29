@@ -1284,7 +1284,10 @@ class Engine:
                         "name": st.name,
                         "kind": st.kind,
                         "deactivate_on_in": st.deactivate_on_in,
-                        "in_cap": st.in_cap,
+                        # 与模拟器同口径：factory.json 的 in_cap 是每料号上限，
+                        # 工站总入容 = in_cap × max(1, len(requires))，避免双料号工站（ST04/07/08）误报爆容。
+                        "in_cap": st.in_cap * max(1, len(st.requires)),
+                        "in_cap_per_part": st.in_cap,
                         "out_cap": st.out_cap,
                         "in_buf": in_buf,
                         "out_buf": out_buf,
