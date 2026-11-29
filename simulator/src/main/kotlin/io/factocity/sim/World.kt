@@ -4318,7 +4318,8 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     // ---------------------------------------------------------------- 控制
 
     fun applySpeed(v: Int) {
-        speed = v.coerceIn(1, 100)
+        // 上限 1000×：主循环把每个 tick 的目标时长拆成 ≤0.5 模拟秒的子步，物理精度不随倍速下降
+        speed = v.coerceIn(1, 1000)
     }
 
     /**

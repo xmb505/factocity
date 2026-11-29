@@ -12,7 +12,7 @@ interface Props {
   onStatus: (fb: ControlFeedback) => void
 }
 
-const SPEEDS = [1, 4, 10, 100]
+const SPEEDS = [1, 4, 10, 100, 1000]
 const SEEKS = ['08:00', '12:00', '13:30', '17:00']
 
 export default function ControlBar({ snap, onStatus }: Props) {

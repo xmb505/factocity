@@ -282,8 +282,11 @@ fun main(args: Array<String>) {
             if (sleepMs > 0) delay(sleepMs)
             if (!world.paused) {
                 var remain = world.speed * tickMs / 1000.0
+                // 子步上限：常速 0.5s 保精度；≥200× 放宽到 1.0s，否则 1000× 光靠 0.5s 子步
+                // 需要 2000 步/秒，单线程算不过来（实测只到 ~450×）。
+                val maxSub = if (world.speed >= 200) 1.0 else 0.5
                 while (remain > 1e-9) {
-                    val sub = if (remain > 0.5) 0.5 else remain
+                    val sub = if (remain > maxSub) maxSub else remain
                     world.step(sub)
                     remain -= sub
                 }
