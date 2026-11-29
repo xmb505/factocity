@@ -319,6 +319,9 @@ private data class Desired(
 // 世界：一个 tick = 1 模拟秒（speed N ⇒ 每 tick 推进 N 秒）
 // ---------------------------------------------------------------------------
 
+/** C12：时钟落盘间隔（模拟秒）——每推进这么久写一次 sim_unix.txt */
+private const val CLOCK_PERSIST_EVERY_SEC = 30L
+
 class World(val cfg: Config, seed: Long = 20261127L) {
     val grid: Grid = Grid.from(cfg)
     val rnd = Random(seed)
@@ -340,6 +343,9 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     val simSec: Double get() = simUnix + simUnixFrac
     val dayIndex: Long get() = Unix.dayIndex(simUnix)
     val timeOfDay: Int get() = Unix.timeOfDay(simUnix)
+    /** C12：时钟落盘回调；null = 不落盘（headless 自检 / 离线自跑不挂） */
+    private var clockPersist: ((Long) -> Unit)? = null
+    private var lastClockPersistUnix = 0L
     var speed = 1
     var paused = false
     var produced = 0L
@@ -465,6 +471,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
     var dishonestyCount = 0L
     var coverCount = 0L
     var hseCount = 0L
+    /** 批量贴标任务的看护计数（ST02/ST05 死锁验收用） */
+    var stationScanTimeoutCount = 0L
+    var stationScanReassignCount = 0L
+    var stationScanGiveupCount = 0L
+    /** 工站 → 最近 SCAN_REASSIGN_WINDOW_SEC 内的改派时刻（防抖） */
+    private val scanReassignAt = LinkedHashMap<String, ArrayDeque<Double>>()
     /** 本班已经发生的「无证硬刷」批次数（规则 6 限流） */
     private var unlicensedBatches = 0
 
@@ -1561,18 +1573,21 @@ class World(val cfg: Config, seed: Long = 20261127L) {
      *      → ④ 持证的搬运/跑腿 → ⑤ 持证的游走岗 → ⑥ 自己工站正停着的持证人 → ⑦ 班长 → ⑧ 无证操作工 → W01
      */
     private fun pickScanWorker(stationId: String): String {
+        // 同一个贴标人一次只挂一个工站：一对多会让 desired() 只认第一个任务，
+        // 另一个站永远等不到人（ST02/ST05 永久占坑的根因）。
+        val busy = stationScans.values.map { it.workerId }.toSet()
         val op = stations.firstOrNull { it.id == stationId }?.operator
             ?.let { id -> workers.firstOrNull { it.cfg.id == id } }
-        if (op != null && isCertified(op, stationId)) return op.cfg.id
-        if (op != null && coverers.containsKey(op.cfg.id)) return op.cfg.id
+        if (op != null && isCertified(op, stationId) && !busy.contains(op.cfg.id)) return op.cfg.id
+        if (op != null && coverers.containsKey(op.cfg.id) && !busy.contains(op.cfg.id)) return op.cfg.id
         val free = workers.filter {
             !it.absent && isCertified(it, stationId) && it.carryJobs.isEmpty() && it.huntTarget == null &&
                 (it.overrideIntent == null || it.overrideIntent == "work") &&
-                it.cfg.role != "boss" && it.cfg.role != "safety"
+                it.cfg.role != "boss" && it.cfg.role != "safety" && !busy.contains(it.cfg.id)
         }
         free.firstOrNull { it.stationId == stationId }?.let { return it.cfg.id }
         // 规则 6：没资质的人在自己工位上手打标（硬刷自己的卡）——限量，避免 HSE 刷屏
-        if (op != null && !isCertified(op, stationId) &&
+        if (op != null && !isCertified(op, stationId) && !busy.contains(op.cfg.id) &&
             unlicensedBatches < Chaos.UNLICENSED_BATCH_MAX &&
             rnd.nextDouble() < Chaos.UNLICENSED_BATCH_PROB
         ) {
@@ -1592,29 +1607,49 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         }?.let { return it.cfg.id }
         free.firstOrNull { it.cfg.role == "lead" }?.let { return it.cfg.id }
         free.firstOrNull()?.let { return it.cfg.id }
-        if (op != null) return op.cfg.id
+        // 持证的人都腾不出手：退一步挑「没在贴标的人」，实在没有才叠任务（叠了也会被超时改派拆开）
+        workers.firstOrNull {
+            !it.absent && !busy.contains(it.cfg.id) && it.cfg.role != "boss" && it.cfg.role != "safety"
+        }?.let { return it.cfg.id }
+        if (op != null && !busy.contains(op.cfg.id)) return op.cfg.id
         return "W01"
     }
 
-    /** 工牌：持证就刷自己；无证的人 60% 借旁人工牌、40% 硬刷自己（都会让后端发 HSE） */
-    private fun chooseNfc(w: WorkerAgent, stationId: String): String {
+    /**
+     * 工牌口径（C10 / C11）：返回「刷上去的那张牌的主人」——也就是上报给看板的 worker_id。
+     * 现实终端只读得到刷上去的牌子，借卡代扫时看板只能看到牌主；实操人只留在物理 JSONL 里
+     * （borrow_card 的 real_worker），不再作为 HSE 依据上报后端。
+     *
+     * - 持证的人：刷自己的卡
+     * - 无证的人：**每次扫码**独立判定（不乘 dt）——90% 借同站/附近（Chaos.BORROW_CARD_NEAR_CELLS 格）
+     *   在场持证工友的牌，
+     *   10% 或找不到持证工友时硬刷自己的卡（看板冒稀缺而真实的 HSE）
+     * - 借卡不放松物理校验：调用前 guardScanAt 已保证实操人就在目标工站 1 格内；
+     *   候选人也必须「在场」（!absent），绝不凭空引用不在场的人
+     */
+    private fun pickCardOwner(w: WorkerAgent, stationId: String, itemType: String): String {
         if (isCertified(w, stationId)) return w.cfg.id
         if (rnd.nextDouble() < Chaos.BORROW_CARD_PROB) {
-            val lender = workers.firstOrNull {
+            val cands = workers.filter {
                 it !== w && !it.absent && isCertified(it, stationId) &&
-                    kotlin.math.hypot(it.x - w.x, it.y - w.y) < 12.0
-            } ?: workers.firstOrNull { it !== w && !it.absent && isCertified(it, stationId) }
+                    (it.stationId == stationId ||
+                        kotlin.math.hypot(it.x - w.x, it.y - w.y) <= Chaos.BORROW_CARD_NEAR_CELLS)
+            }
+            val lender = if (cands.isEmpty()) null else cands[rnd.nextInt(cands.size)]
             if (lender != null) {
                 borrowCount += 1
+                w.bubble = "借${lender.cfg.name}工牌滴一下"
                 emitEvent(
-                    "borrow_card", "worker" to w.cfg.id, "nfc" to lender.cfg.id,
-                    "station" to stationId, "item" to null,
+                    "borrow_card", "real_worker" to w.cfg.id, "card_owner" to lender.cfg.id,
+                    "station" to stationId, "item" to itemType,
                 )
-                pushFeed(w.cfg.id, "自己的卡刷不开 ${stationId}，借了 ${lender.cfg.name} 的工牌")
                 return lender.cfg.id
             }
         }
-        emitEvent("no_cert_card", "worker" to w.cfg.id, "station" to stationId)
+        emitEvent(
+            "no_cert_card", "real_worker" to w.cfg.id, "card_owner" to w.cfg.id,
+            "station" to stationId, "item" to itemType,
+        )
         return w.cfg.id
     }
 
@@ -1709,7 +1744,19 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             if (w.reconciling) continue
             if (!onDutyNow()) { cancelStationScan(task, "非作业时段"); continue }
             // G：先走过去再扫——人还没到工站 work_pos 附近就不按扳机（不远程代扫）
-            if (!canScanAt(w, st)) continue
+            // ST02/ST05 死锁：贴标人被别的事拉住一直走不到 → 超时改派，绝不永久占坑把下游饿死
+            if (!canScanAt(w, st)) {
+                val waited = simSec - task.lastProgressAt
+                if (waited > Chaos.SCAN_TASK_STALL_SEC) {
+                    stationScanTimeoutCount += 1
+                    emitEvent(
+                        "station_scan_timeout", "station" to st.id, "worker" to w.cfg.id,
+                        "waited" to J.n2(waited),
+                    )
+                    reassignStationScan(st, task, w)
+                }
+                continue
+            }
             if (st.scannerOffline) continue                     // 枪坏了/断网，等工程师
             if (st.shortageLock) continue                       // 账没平前不再出库扫码
             if (simSec < task.retryAfter || simSec < task.nextAt) continue
@@ -1737,11 +1784,10 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         // G：物理硬约束最高优先级——账本零变更，落 scan_refused_not_at_station，绝不远程代扫
         if (!guardScanAt(w, st, "scan_out")) return false
         val k = kanban ?: return false
-        val nfc = chooseNfc(w, st.id)
-        val sn = k.scanOut(
-            st.id, w.cfg.id, nfc, part.itemType, simSec.toLong(),
-            isPhantom = false, defect = part.defect, defectCause = part.defectCause,
-        )
+        // C10：上报口径统一——worker_id 就是刷上去那张牌的主人（牌主 = 看板唯一可知的实操人）。
+        // 实操人只在物理 JSONL 的 scan_out 事件里留痕，绝不带给看板。
+        val owner = pickCardOwner(w, st.id, part.itemType)
+        val sn = k.scanOut(st.id, owner, part.itemType, simSec.toLong())
         if (sn == null) {
             markWaitingLabel(st, w.cfg.id)
             emitEvent("scan_out_failed", "station" to st.id, "worker" to w.cfg.id, "item" to part.itemType)
@@ -1754,14 +1800,14 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         st.outParts.add(part)
         scanOutCount += 1
         emitEvent(
-            "scan_out", "station" to st.id, "worker" to w.cfg.id, "nfc" to nfc,
+            "scan_out", "station" to st.id, "worker" to w.cfg.id, "nfc" to owner,
             "serial" to sn, "item" to part.itemType, "defect" to part.defect,
         )
         // 规则 5：顺手多刷一次空气件（phantom_prob 是「每次扫码」的事件概率，不乘 dt）。
         // 现实中枪在谁手里不一定，但「爱占便宜的人在这个工站」就够触发；取本站在场最高值，
         // 否则 W19（0.008）不在打标岗上，一班连一次空气件都刷不出来（实测 run5 = 0）。
         val phantomP = stationPhantomProb(st, w)
-        if (phantomP > 0.0 && rnd.nextDouble() < phantomP) scanPhantom(st, w)
+        if (phantomP > 0.0 && rnd.nextDouble() < phantomP) scanPhantom(st, w, owner)
         return true
     }
 
@@ -1776,12 +1822,13 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         return p
     }
 
-    /** 空气件：发号、计件、不扣料，外观与真码完全一致（契约 §7.3 第 5 步） */
-    private fun scanPhantom(st: StationSim, w: WorkerAgent) {
+    /** 空气件：发号、计件、不扣料，外观与真码完全一致（契约 §7.3 第 5 步）。
+     *  C10：枪里还是刚才那张牌（[cardOwner]），物理真相（isPhantom）只留本地、不再上报。 */
+    private fun scanPhantom(st: StationSim, w: WorkerAgent, cardOwner: String) {
         if (!guardScanAt(w, st, "scan_out_phantom")) return
         val k = kanban ?: return
         val type = st.cfg.produces.firstOrNull() ?: return
-        val sn = k.scanOut(st.id, w.cfg.id, w.cfg.id, type, simSec.toLong(), isPhantom = true)
+        val sn = k.scanOut(st.id, cardOwner, type, simSec.toLong())
         if (sn == null) { markWaitingLabel(st, w.cfg.id); return }
         val p = PhysicalPart(sn, type, st.id, isPhantom = true)
         p.createdAt = simSec
@@ -1806,6 +1853,63 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         emitEvent("batch_scan_cancel", "station" to task.stationId, "worker" to task.workerId, "why" to why)
         val w = workers.firstOrNull { it.cfg.id == task.workerId }
         if (w != null && w.bubble == "去贴标") w.bubble = null
+    }
+
+    /** 该工站最近 SCAN_REASSIGN_WINDOW_SEC 秒内改派了几次（防抖计数） */
+    private fun recentReassigns(stationId: String): Int {
+        val q = scanReassignAt[stationId] ?: return 0
+        while (q.isNotEmpty() && simSec - q.first() > Chaos.SCAN_REASSIGN_WINDOW_SEC) q.removeFirst()
+        if (q.isEmpty()) scanReassignAt.remove(stationId)
+        return q.size
+    }
+
+    /**
+     * 就近改派：只在本站有资质（或被允许代扫的顶班人）里挑，按到扫描点的距离取最近，
+     * 且排除已经在给别人贴标的人（否则一个任务会被 desired() 抢成假进度）。
+     */
+    private fun pickReassignScanner(st: StationSim, excludeId: String): WorkerAgent? {
+        val busy = stationScans.values.map { it.workerId }.toSet()
+        val spot = scanSpot(st)
+        val cands = workers.filter { w ->
+            w.cfg.id != excludeId && !w.absent && !busy.contains(w.cfg.id) &&
+                (isCertified(w, st.id) || coverers.containsKey(w.cfg.id)) &&
+                w.cfg.role != "boss" && w.cfg.role != "safety" &&
+                w.huntTarget == null && w.carryJobs.isEmpty() && !w.reconciling &&
+                (w.overrideIntent == null || w.overrideIntent == "work")
+        }
+        return cands.minByOrNull {
+            kotlin.math.hypot(it.x - (spot.first + 0.5), it.y - (spot.second + 0.5))
+        }
+    }
+
+    /** 未到岗超时：能改派就改派，同一任务/120 秒内改派到 3 次就放弃、让该站重新排队 */
+    private fun reassignStationScan(st: StationSim, task: StationScanTask, stuck: WorkerAgent) {
+        val prev = stuck.cfg.id
+        // 「120 秒窗口内」与「本任务累计」取大者：60 秒一档的超时不改这条上限就永远够不着
+        val already = maxOf(recentReassigns(st.id), task.reassigns)
+        val capped = already >= Chaos.SCAN_REASSIGN_MAX
+        val next = if (capped) null else pickReassignScanner(st, prev)
+        if (next == null) {
+            stationScanGiveupCount += 1
+            val reason = if (capped) "改派超 ${Chaos.SCAN_REASSIGN_MAX} 次" else "无合格贴标人"
+            emitEvent(
+                "station_scan_giveup", "station" to st.id, "reason" to reason,
+                "count" to already, "worker" to prev,
+            )
+            cancelStationScan(task, "放弃贴标：$reason")
+            return
+        }
+        task.workerId = next.cfg.id
+        task.reassigns += 1
+        task.lastProgressAt = simSec
+        task.retryAfter = 0.0
+        task.nextAt = simSec + 0.5
+        scanReassignAt.getOrPut(st.id) { ArrayDeque() }.addLast(simSec)
+        stationScanReassignCount += 1
+        emitEvent("station_scan_reassign", "station" to st.id, "from" to prev, "to" to next.cfg.id)
+        if (stuck.bubble == "去贴标") stuck.bubble = null
+        if (next.stationId != st.id) next.bubble = "去贴标"
+        pushFeed(next.cfg.id, "${st.cfg.name} 的贴标人没到岗，被叫去接手")
     }
 
     // ------------------------------------------------------------------
@@ -2776,6 +2880,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             simUnix += whole
             simUnixFrac -= whole
         }
+        // C12：每推进 30 模拟秒把时钟落盘（headless 未挂回调，天然不写）
+        val persistClock = clockPersist
+        if (persistClock != null && simUnix - lastClockPersistUnix >= CLOCK_PERSIST_EVERY_SEC) {
+            lastClockPersistUnix = simUnix
+            persistClock(simUnix)
+        }
         tick += 1
         // 跨日重置：dayIndex 变化 → 早会/吸烟/工站与灭火器点检等每日状态全部归零
         if (dayIndex != lastDayIndex) {
@@ -3200,13 +3310,14 @@ class World(val cfg: Config, seed: Long = 20261127L) {
             w.overrideIntent = null
             w.overrideTarget = null
         }
-        // 5.5 WP-3 规则 1：被派去贴标 → 走到该工站（不改自己的工位归属，只是临时差事）
+        // 5.5 WP-3 规则 1：被派去贴标 → 优先走到该工站的扫描点（临时差事压过原工位任务；
+        //     用 scanSpot 而不是 work_pos，work_pos 可能不可走，走不到就成了永久占坑）
         val labelTask = stationScans.values.firstOrNull { it.workerId == w.cfg.id }
         if (labelTask != null) {
             val st = stations.firstOrNull { it.id == labelTask.stationId }
             if (st != null) {
                 val bubble = if (nearStation(w, st)) "贴标中" else "去贴标"
-                return Desired("work", st.cfg.workPos, null, bubble)
+                return Desired("work", scanSpot(st), null, bubble)
             }
         }
         // 6. 上工
@@ -3708,7 +3819,12 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         s.operator = present.firstOrNull()?.cfg?.id
         // 对账期间当事人停步暂停手头动作：仍按「有人在岗」算，不计入 UNATTENDED、不触发查岗
         val reconcilingHere = workers.any { it.reconciling && it.stationId == s.id }
-        val attended = c.auto || present.isNotEmpty() || reconcilingHere
+        // 被派去给别人贴标的人暂时不在自己的工位上：这是任务使然，不算本工站空岗
+        val labelingElsewhere = workers.any { w ->
+            w.stationId == s.id && !w.absent && w.intent == "work" &&
+                stationScans.values.any { it.workerId == w.cfg.id && it.stationId != s.id }
+        }
+        val attended = c.auto || present.isNotEmpty() || reconcilingHere || labelingElsewhere
         val cleanup = tod() >= cfg.shift.end - cfg.shift.cleanupMinutes * 60 && tod() < cfg.shift.end
         val eff = if (cleanup) 0.5 else 1.0
 
@@ -4143,6 +4259,10 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         sb.append(",\"scan_in\":").append(scanInCount)
         sb.append(",\"phantom\":").append(phantomCount)
         sb.append(",\"borrow_card\":").append(borrowCount)
+        // 贴标任务看护（ST02/ST05 死锁验收用，字段只增不改）
+        sb.append(",\"station_scan_timeout\":").append(stationScanTimeoutCount)
+        sb.append(",\"station_scan_reassign\":").append(stationScanReassignCount)
+        sb.append(",\"station_scan_giveup\":").append(stationScanGiveupCount)
         sb.append(",\"skip_scan\":").append(skipScanCount)
         sb.append(",\"dropped\":").append(droppedParts.size)
         sb.append(",\"discard\":").append(discardBins.values.sumOf { it.size })
@@ -4316,6 +4436,25 @@ class World(val cfg: Config, seed: Long = 20261127L) {
         }
         return "{\"ok\":true,\"station\":\"" + st.id + "\",\"worker\":\"" + (rep?.cfg?.id ?: "") +
             "\",\"triggered\":" + triggered + ",\"scanner_offline\":true}"
+    }
+
+    // ------------------------------------------------------------ C12 时钟落盘
+
+    /** C12：挂上时钟落盘回调（非 headless 才挂，headless 不读写正式时钟）。
+     *  挂上即写一次，保证 `simulator/sim_unix.txt` 立刻存在；之后每推进 30 模拟秒写一次。 */
+    fun attachClockPersist(write: (Long) -> Unit) {
+        clockPersist = write
+        lastClockPersistUnix = simUnix
+        write(simUnix)
+    }
+
+    /** C12 续跑：把落盘值/后端 state 的新时钟接进来（只增不减，绝不回拨）。 */
+    fun resumeClock(unix: Long) {
+        if (unix <= simUnix) return
+        simUnix = unix
+        simUnixFrac = 0.0
+        lastDayIndex = dayIndex
+        lastKeyframeSec = -1.0
     }
 
     /**

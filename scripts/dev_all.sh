@@ -117,6 +117,14 @@ start_one_sim() {
   if (( ! OFFLINE )); then
     args+=(--kanban-url "http://127.0.0.1:$BACKEND_PORT")
   fi
+  # C12：清库时时钟必须同起点，否则“新库配旧时间”/“旧库配 Day1”两种错配都会出现
+  if [[ $KANBAN_FRESH_DB == 1 ]]; then
+    args+=(--reset-clock)
+    if [[ -f $ROOT/simulator/sim_unix.txt ]]; then
+      local clk_bak="/tmp/sim_unix.txt.$(date +%Y%m%d-%H%M%S)"
+      mv "$ROOT/simulator/sim_unix.txt" "$clk_bak" 2>/dev/null && info "模拟器时钟已归档 → $clk_bak（KANBAN_FRESH_DB=1 配 --reset-clock）"
+    fi
+  fi
   if check_sim_state; then
     info "simulator [reuse] :$SIM_PORT 已有模拟器（pid=$(listener_pid "$SIM_PORT")），不纳入 stop 管理"
     return 0

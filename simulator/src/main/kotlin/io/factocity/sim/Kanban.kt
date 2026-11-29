@@ -121,22 +121,17 @@ class KanbanClient(
         return post("/api/v1/clock", body) != null
     }
 
-    /** POST /api/v1/scan/out（非幂等！失败返回 null，调用方进 WAITING_LABEL，绝不自动重试） */
-    fun scanOut(
-        stationId: String,
-        workerId: String,
-        nfcId: String,
-        itemType: String,
-        simSec: Long,
-        isPhantom: Boolean = false,
-        defect: Boolean = false,
-        defectCause: String? = null,
-    ): String? {
+    /**
+     * POST /api/v1/scan/out（非幂等！失败返回 null，调用方进 WAITING_LABEL，绝不自动重试）
+     *
+     * C10：请求体只有 4 个字段 `station_id / worker_id / item_type / sim_unix`。
+     * 空气件、次品、次品成因这类「物理真相」只留在本地（World 的 PhysicalPart + JSONL），
+     * 由看板从终端可见信号里自己发现，模拟器不再上帝视角上报。
+     */
+    fun scanOut(stationId: String, workerId: String, itemType: String, simSec: Long): String? {
         if (offline) return null                       // 离线：不发本地号，拿不到正式码即堵线
         val body = "{\"station_id\":\"${J.esc(stationId)}\",\"worker_id\":\"${J.esc(workerId)}\"," +
-            "\"nfc_id\":\"${J.esc(nfcId)}\",\"item_type\":\"${J.esc(itemType)}\"," +
-            "\"sim_unix\":$simSec,\"is_phantom\":$isPhantom,\"defect\":$defect" +
-            (if (defectCause != null) ",\"defect_cause\":\"${J.esc(defectCause)}\"" else "") + "}"
+            "\"item_type\":\"${J.esc(itemType)}\",\"sim_unix\":$simSec}"
         val node = post("/api/v1/scan/out", body) ?: return null
         return node["serial_no"]?.takeIf { !it.isNull }?.asText()?.takeIf { it.isNotBlank() }
     }

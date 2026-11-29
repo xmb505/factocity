@@ -24,6 +24,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.BufferedWriter
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -43,6 +45,7 @@ private class Opts(
     val hz: Int,
     val kanbanUrl: String?,
     val inspectUrl: String?,
+    val resetClock: Boolean,
 )
 
 private fun parseArgs(args: Array<String>): Opts {
@@ -59,12 +62,15 @@ private fun parseArgs(args: Array<String>): Opts {
     var kanbanUrl: String? = System.getenv("KAPPA_KANBAN_URL")
     // WP-6：可选把 daily_inspect 异步 POST 到外部点位（与看板完全解耦）
     var inspectUrl: String? = System.getenv("KAPPA_INSPECT_URL")?.takeIf { it.isNotBlank() }
+    // C12：忽略 sim_unix.txt，从纪元第 1 天 07:55 重新起跑（只对非 headless 有意义）
+    var resetClock = false
     var i = 0
     while (i < args.size) {
         when (val a = args[i]) {
             "--port" -> { port = args.getOrNull(++i)?.toIntOrNull() ?: port }
             "--speed" -> { speed = args.getOrNull(++i)?.toIntOrNull() ?: speed }
             "--headless" -> headless = true
+            "--reset-clock" -> resetClock = true
             "--until" -> { until = args.getOrNull(++i) }
             "--config" -> { configDir = args.getOrNull(++i) }
             "--seed" -> { seed = args.getOrNull(++i)?.toLongOrNull() ?: seed }
@@ -81,7 +87,7 @@ private fun parseArgs(args: Array<String>): Opts {
         }
         i++
     }
-    return Opts(port, speed, headless, until, configDir, seed, noJsonl, listOnly, hz, kanbanUrl, inspectUrl)
+    return Opts(port, speed, headless, until, configDir, seed, noJsonl, listOnly, hz, kanbanUrl, inspectUrl, resetClock)
 }
 
 private class JsonlSink(val file: File, private val flushEvery: Int = 4) {
@@ -171,6 +177,31 @@ fun main(args: Array<String>) {
         return
     }
 
+    // ---- C12 时钟落盘：`simulator/sim_unix.txt` 单行整数；headless 不读不写（回归不污染正式时钟）
+    val clockFile: File? = if (o.headless) null else resolveSimClockFile()
+    if (clockFile != null) {
+        if (o.resetClock) {
+            println("sim_clock=reset（忽略 ${clockFile.path}，从纪元第 1 天 07:55 起跑）")
+        } else {
+            val fromDisk = readSimClock(clockFile)
+            if (fromDisk != null) {
+                world.resumeClock(fromDisk)
+                println("sim_clock=resume $fromDisk（from ${clockFile.path}）")
+            } else {
+                println("sim_clock=fresh（${clockFile.path} 无合法正整数，从纪元第 1 天 07:55 起跑）")
+            }
+            // 联机：后端 state.sim_unix 比本地新就取 max，避免 scan/out 因时钟回拨被 400
+            if (!kanban.offline) {
+                val backendUnix = kanban.stateQuiet()
+                    ?.let { n -> n["sim_unix"]?.takeIf { !it.isNull }?.asLong() } ?: -1L
+                if (backendUnix > world.simUnix) {
+                    world.resumeClock(backendUnix)
+                    println("sim_clock=backend $backendUnix（max(local, backend)，防时钟回拨）")
+                }
+            }
+        }
+    }
+
     // ---- JSONL 落盘
     if (!o.noJsonl) {
         val runs = File("runs").apply { mkdirs() }
@@ -180,6 +211,13 @@ fun main(args: Array<String>) {
         world.onLine = { line -> sink.write(line) }
         Runtime.getRuntime().addShutdownHook(Thread { sink.close() })
         println("jsonl=runs/$stamp.jsonl")
+    }
+
+    // ---- C12 时钟落盘接线：每推进 30 模拟秒写一次 + 进程退出（SIGTERM/正常退出）再写一次
+    if (clockFile != null) {
+        world.attachClockPersist { unix -> writeSimClock(clockFile, unix) }
+        Runtime.getRuntime().addShutdownHook(Thread { writeSimClock(clockFile, world.simUnix) })
+        println("sim_clock_file=${clockFile.path}")
     }
 
     // ---- WP-6 daily_inspect 外发（可选；不给 --inspect-url 就只落 JSONL）
@@ -382,4 +420,54 @@ private fun resolveUntil(spec: String?, startUnix: Long, shiftEnd: Int): Long {
     val t = day0 + parseClock(spec)
     // 当天该时刻已过（早于开机 07:55）→ 顺延到次日，保留旧 headless 的「跑满一天」语义
     return if (t <= startUnix) t + Unix.DAY_SECONDS else t
+}
+
+// ---------------------------------------------------------------------------
+// C12 时钟落盘：`simulator/sim_unix.txt` 就一个整数（UTF-8，无换行也可以）
+//   - 写：每推进 30 模拟秒 + JVM Shutdown Hook；先写 .tmp 再 ATOMIC_MOVE 覆盖
+//   - 读：启动时若存在且是合法正整数 → 作为初始 sim_unix 续跑（只增不减）
+//   - `--headless` 不读不写（回归不污染正式时钟）
+// ---------------------------------------------------------------------------
+
+/** 落盘文件：默认仓库根的 `simulator/sim_unix.txt`；在 simulator/ 目录里跑就是本地 `sim_unix.txt`。
+ *  `KAPPA_CLOCK_FILE` 可显式覆盖（联调/验收用）。 */
+private fun resolveSimClockFile(): File {
+    System.getenv("KAPPA_CLOCK_FILE")?.takeIf { it.isNotBlank() }?.let { return File(it) }
+    val simDir = File("simulator")
+    return if (simDir.isDirectory) File(simDir, "sim_unix.txt") else File("sim_unix.txt")
+}
+
+/** 只认「合法正整数」；文件不存在 / 内容坏 / 0 或负数 → null（回到 07:55 起跑）。 */
+private fun readSimClock(file: File): Long? {
+    val f = file.absoluteFile
+    if (!f.isFile) return null
+    return try {
+        f.readText(Charsets.UTF_8).trim().toLongOrNull()?.takeIf { it > 0L }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private val clockWriteLock = Any()
+
+/** 先写 `.tmp` 再原子替换：读到的永远是完整单行整数；失败静默，绝不拖垮仿真线程。 */
+private fun writeSimClock(file: File, unix: Long) {
+    synchronized(clockWriteLock) {
+        try {
+            val abs = file.absoluteFile
+            abs.parentFile?.mkdirs()
+            val tmp = File(abs.parentFile, abs.name + ".tmp")
+            tmp.writeText(unix.toString(), Charsets.UTF_8)
+            try {
+                Files.move(
+                    tmp.toPath(), abs.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: Exception) {
+                Files.move(tmp.toPath(), abs.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (_: Exception) {
+            // 落盘失败不能影响仿真
+        }
+    }
 }

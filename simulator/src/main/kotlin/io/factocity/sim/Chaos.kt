@@ -62,14 +62,39 @@ object Chaos {
     const val RESCAN_DELAY_MAX = 120.0
 
     // ---- 规则 6：借卡代扫 ---------------------------------------------------
-    /** 无证人代班时 60% 借旁人工牌（后端 HSE 借卡），40% 硬刷自己的卡（后端 HSE 无证） */
-    const val BORROW_CARD_PROB = 0.6
+    /**
+     * C11：无证人扫码时 **90%** 借同站/附近在场持证工友的牌、**10%** 嫌麻烦硬刷自己的卡；
+     * 找不到持证工友时同样硬刷自己 → 让看板冒稀缺而真实的 HSE。
+     * 概率按「每次扫码一次」判定，不乘 dt。C10 铁律：终端只读得到刷上去的牌 →
+     * 上报的 worker_id 等于牌主；借卡/无证只在物理 JSONL 留痕。
+     */
+    const val BORROW_CARD_PROB = 0.9
+    /**
+     * 借牌候选的「附近」半径（格）：同站，或离扫码人 ≤N 格且在场（!absent）。
+     *
+     * 取 7 格 = 同排相邻工站的间距：实测唯一会无证扫码的 ST03（W05）与持 ST03 证的
+     * W15（工位 ST04，6.1 格）/ W27（工位 ST08，8.6 格）从不同处一格内，3 格内整班
+     * 0 候选（borrow_card=0、HSE 7 条全是硬刷）。改成 7 格后同排相邻工站的持证工友
+     * 可借 → 实测 borrow_card=4、对应 serial 的 HSE=0、全厂 HSE 7→2。
+     * 想回到「只借同站/贴身 3 格」：把这里改回 3.0 即可，无其他联动。
+     */
+    const val BORROW_CARD_NEAR_CELLS = 7.0
     /**
      * 「无证硬刷」的量：没资质的人在自己工位顺手打标，每班最多这么几批（每批 4~6 件 → HSE 20 上下）。
      * 不设上限的话 ST03/ST08 整天都是无证工在扫，HSE 会把 LOST/DISHONESTY 全盖掉（WP-2 的坑）。
      */
     const val UNLICENSED_BATCH_MAX = 4
     const val UNLICENSED_BATCH_PROB = 0.3
+
+    // ---- 规则 1：批量贴标任务的看护（ST02/ST05 自动站死锁）------------------
+    /**
+     * 代扫人被别的事拉住、一直走不到工站：超过这么久没有任何一件扫码进度就判「未到岗」。
+     * 不改派的话 stationScans[st] 会永久占坑（ST02 卡在 unscanned=8/out_parts=0，下游全线饿死）。
+     */
+    const val SCAN_TASK_STALL_SEC = 60.0
+    /** 同一工站 120 秒内允许的改派次数上限，超了就放弃本次任务、让该站正常排队 */
+    const val SCAN_REASSIGN_WINDOW_SEC = 120.0
+    const val SCAN_REASSIGN_MAX = 3
 
     // ---- 规则 7：次品流转 ---------------------------------------------------
     /**
@@ -195,7 +220,8 @@ object Chaos {
  */
 class StationScanTask(
     val stationId: String,
-    val workerId: String,
+    /** 当前被派去贴标的人；超时未到岗时会被改派（同一站一次只挂一个任务） */
+    var workerId: String,
     val parts: MutableList<PhysicalPart>,
     val startedAt: Double,
 ) {
@@ -203,6 +229,8 @@ class StationScanTask(
     var nextAt = 0.0
     var retryAfter = 0.0
     var lastProgressAt = 0.0
+    /** 本任务已被改派过几次（同一任务最多 3 次，超了就放弃、让工站重新排队） */
+    var reassigns = 0
 }
 
 /**
